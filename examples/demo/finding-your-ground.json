@@ -1,0 +1,77 @@
+{
+  "id": "finding-your-ground",
+  "version": 1,
+  "title": "Finding Your Ground",
+  "description": "A small experiment in touch, pressure and sound",
+  "audience": "Adults",
+  "objective": "Find a point of attention in the immediate surroundings.",
+  "target_s": 180.0,
+  "category": "Grounding",
+  "language": "en-GB",
+  "tags": [
+    "grounding",
+    "touch",
+    "listening"
+  ],
+  "safety": [
+    "Practise somewhere safe to pause, away from traffic and machinery.",
+    "Keep your eyes open if you wish. Stop if uncomfortable."
+  ],
+  "brief": "Offer a seated alternative for a listener who finds breath cues uncomfortable. A small experiment in touch, pressure and sound. Keep the background quiet.",
+  "prompt_version": "manual",
+  "narration": "default",
+  "ambience": "quiet",
+  "opening": "Start at speaking volume, with an easy first phrase.",
+  "closing": "Soften the last phrase without dropping the final word.",
+  "artwork": null,
+  "segments": [
+    {
+      "id": "settle",
+      "text": "Find somewhere safe to pause. You can keep looking around you throughout this practice, and stop whenever you choose.",
+      "direction": "An open invitation.",
+      "pause_s": 5.0
+    },
+    {
+      "id": "anchor",
+      "text": "See if you can feel the ground through the soles of your feet. Or choose another point of contact, like a sleeve against your arm.",
+      "direction": "Avoid assumptions about posture.",
+      "pause_s": null
+    },
+    {
+      "id": "texture",
+      "text": "What do you notice first? It might be a seam in the fabric, or the slight give of a shoe.",
+      "direction": "Leave the question open.",
+      "pause_s": null
+    },
+    {
+      "id": "pressure",
+      "text": "If it's comfortable, press a little more firmly into that surface. Just enough to feel a difference.",
+      "direction": "Demonstrate a small change with a light emphasis on little.",
+      "pause_s": null
+    },
+    {
+      "id": "release",
+      "text": "Ease off again. Where does the feeling last longest?",
+      "direction": "Let the instruction land before the question.",
+      "pause_s": null
+    },
+    {
+      "id": "sound",
+      "text": "Now listen for a sound in the room or somewhere beyond it. See if you can follow it for a little while.",
+      "direction": "Widen the tone slightly.",
+      "pause_s": null
+    },
+    {
+      "id": "together",
+      "text": "Bring that point of contact back to mind. The weight of a foot. The brush of a sleeve. Is the sound still there?",
+      "direction": "Slow the paired images.",
+      "pause_s": null
+    },
+    {
+      "id": "close",
+      "text": "Let your attention move freely again. Take your time finding a comfortable way to move on.",
+      "direction": "Finish at normal speaking pitch.",
+      "pause_s": 6.0
+    }
+  ]
+}

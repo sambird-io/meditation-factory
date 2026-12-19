@@ -1,0 +1,7 @@
+{
+  "brand": "Listening Room",
+  "editorial": {"language": "en-GB"},
+  "voices": {"default": {"provider": "mock", "wpm": 105}},
+  "beds": {"quiet": [], "rain": [{"kind": "rain", "level_db": -26, "duck_db": 6}]},
+  "budget": {"job_usd": "0", "month_usd": "0"}
+}

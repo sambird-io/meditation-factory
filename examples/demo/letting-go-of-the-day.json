@@ -1,0 +1,77 @@
+{
+  "id": "letting-go-of-the-day",
+  "version": 1,
+  "title": "Letting Go of the Day",
+  "description": "A short evening reflection on what can wait until tomorrow",
+  "audience": "Adults",
+  "objective": "Set down an unfinished task for the evening.",
+  "target_s": 180.0,
+  "category": "Evening",
+  "language": "en-GB",
+  "tags": [
+    "evening",
+    "reflection",
+    "rest"
+  ],
+  "safety": [
+    "Practise somewhere safe to pause, away from traffic and machinery.",
+    "Keep your eyes open if you wish. Stop if uncomfortable."
+  ],
+  "brief": "Create a transition out of a busy working day. A short evening reflection on what can wait until tomorrow. Set it against soft rain.",
+  "prompt_version": "manual",
+  "narration": "default",
+  "ambience": "rain",
+  "opening": "Start at speaking volume, with an easy first phrase.",
+  "closing": "Soften the last phrase without dropping the final word.",
+  "artwork": null,
+  "segments": [
+    {
+      "id": "settle",
+      "text": "Find somewhere you can rest for a few minutes. Leave your eyes open or let them close. You can stop at any time.",
+      "direction": "Quiet, with space at the end of each sentence.",
+      "pause_s": 5.0
+    },
+    {
+      "id": "place",
+      "text": "Think of a place where you put things down when you come in. A hook by the door. A corner of a table.",
+      "direction": "As if remembering a familiar place.",
+      "pause_s": null
+    },
+    {
+      "id": "object",
+      "text": "If you like, imagine setting a bag there. Feel the handle slip from your fingers. Or simply listen to the rain.",
+      "direction": "No urgency to picture it clearly.",
+      "pause_s": null
+    },
+    {
+      "id": "task",
+      "text": "Perhaps there's a small unfinished thing from today that keeps coming back to mind. Something that could safely wait.",
+      "direction": "Acknowledge the task as real.",
+      "pause_s": null
+    },
+    {
+      "id": "note",
+      "text": "If a reminder would help, you can pause here and write a few words down. Leave them somewhere you'll see them tomorrow.",
+      "direction": "Keep it practical.",
+      "pause_s": null
+    },
+    {
+      "id": "hands",
+      "text": "Come back to your hands now. Notice where they're resting, and whether the fingers would like a little more room.",
+      "direction": "Let the pace slacken.",
+      "pause_s": null
+    },
+    {
+      "id": "rest",
+      "text": "For a while, let the sound of the rain fill the space.",
+      "direction": "Speak softly, maintaining clarity.",
+      "pause_s": null
+    },
+    {
+      "id": "close",
+      "text": "As we finish, notice what's around you. Take as much time here as you'd like.",
+      "direction": "Do not brighten the last line.",
+      "pause_s": 8.0
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "id": "returning-to-yourself",
+  "version": 1,
+  "title": "Returning to Yourself",
+  "description": "A practice in making room for one small personal preference",
+  "audience": "Adults",
+  "objective": "Recover a sense of choice when demands compete.",
+  "target_s": 180.0,
+  "category": "Self-compassion",
+  "language": "en-GB",
+  "tags": [
+    "overwhelm",
+    "choice",
+    "compassion"
+  ],
+  "safety": [
+    "Practise somewhere safe to pause, away from traffic and machinery.",
+    "Keep your eyes open if you wish. Stop if uncomfortable."
+  ],
+  "brief": "Offer a quiet pause when several demands arrive at once. A practice in making room for one small personal preference. Use gentle rain and avoid promising a change of mood.",
+  "prompt_version": "manual",
+  "narration": "default",
+  "ambience": "rain",
+  "opening": "Start at speaking volume, with an easy first phrase.",
+  "closing": "Soften the last phrase without dropping the final word.",
+  "artwork": null,
+  "segments": [
+    {
+      "id": "arrive",
+      "text": "If you've been answering other people's questions all day, here's a little time to yourself. Settle somewhere safe. You can stop whenever you wish.",
+      "direction": "Greet the listener as an equal.",
+      "pause_s": 5.0
+    },
+    {
+      "id": "eyes",
+      "text": "Would you like to look at something nearby, or let your gaze travel further away? You might prefer just to listen.",
+      "direction": "Present each possibility equally.",
+      "pause_s": null
+    },
+    {
+      "id": "choice",
+      "text": "Try one of those for a few moments. See how it suits you.",
+      "direction": "Light, interested tone.",
+      "pause_s": null
+    },
+    {
+      "id": "change",
+      "text": "You can change your mind. Find out what it's like to choose again.",
+      "direction": "Linger briefly over the second sentence.",
+      "pause_s": null
+    },
+    {
+      "id": "body",
+      "text": "Now notice where your arms are resting. Would a little more support be welcome? Perhaps there's a cushion or a folded jumper within reach.",
+      "direction": "Avoid implying tension.",
+      "pause_s": null
+    },
+    {
+      "id": "pause",
+      "text": "Take a moment to adjust anything you'd like to. Or leave things just as they are.",
+      "direction": "Keep the rhythm steady.",
+      "pause_s": null
+    },
+    {
+      "id": "care",
+      "text": "If a friend were sitting here beside you, what small kindness might you offer them?",
+      "direction": "Offer the question gently.",
+      "pause_s": null
+    },
+    {
+      "id": "leave",
+      "text": "As you look around again, see whether any part of that kindness would suit you, too. Take your time.",
+      "direction": "A warm ending, without insistence.",
+      "pause_s": 6.0
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+"""Speech adapters return a mono WAV and reported usage, never a billing guess."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from hashlib import sha256
+from http.client import HTTPException, HTTPSConnection
+from pathlib import Path
+from typing import Annotated, Protocol
+
+import numpy as np
+import soundfile as sf
+from pydantic import BaseModel, ConfigDict, Field
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=8)]
+Unit = Annotated[float, Field(ge=0, le=1)]
+
+
+class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    provider: str = "mock"
+    model: str = "eleven_multilingual_v2"
+    voice_env: str = Field(
+        default="ELEVENLABS_VOICE_ID", pattern=r"^ELEVENLABS_VOICE_ID(_[A-Z0-9_]+)?$"
+    )
+    rights: str = ""
+    usd_per_k: Money = Decimal("0.08")
+    wpm: int = Field(default=105, ge=40, le=240)
+    speed: float = Field(default=0.9, ge=0.7, le=1.2)
+    stability: Unit = 0.6
+    similarity: Unit = 0.75
+    style: Unit = 0
+    pronunciation: dict[str, str] = {}
+    sentence_s: float = Field(default=1, ge=0, le=30)
+    paragraph_s: float = Field(default=2, ge=0, le=60)
+    reflective_s: float = Field(default=5, gt=0, le=120)
+    warmth: str = "Quiet and conversational"
+    breath: str = "Natural, no added sounds"
+    intonation: str = "Let each invitation settle"
+
+    def spoken(self, text: str) -> str:
+        for word, substitute in self.pronunciation.items():
+            if not word.strip() or not substitute.strip():
+                raise ValueError("Pronunciation entries cannot be blank")
+            text = re.sub(
+                r"(?<!\w)" + re.escape(word) + r"(?!\w)", lambda _, value=substitute: value, text
+            )
+        return text
+
+
+@dataclass(frozen=True)
+class Line:
+    text: str
+    language: str
+    direction: str
+
+
+class Voice(Protocol):
+    paid: bool
+
+    def preflight(self) -> None: ...
+    def identity(self) -> str: ...
+    def estimate(self, line: Line) -> Decimal: ...
+    def speak(self, line: Line, path: Path) -> dict: ...
+
+
+class TransientError(RuntimeError):
+    """Only transient errors may be retried, with a fresh reservation."""
+
+
+class Mock:
+    paid = False
+
+    def __init__(self, profile: Profile):
+        self.profile = profile
+
+    def preflight(self) -> None:
+        pass
+
+    def identity(self) -> str:
+        return "timing-tone-v1"
+
+    def estimate(self, line: Line) -> Decimal:
+        return Decimal(0)
+
+    def speak(self, line: Line, path: Path) -> dict:
+        rate = 24000
+        duration = 60 * len(line.text.split()) / self.profile.wpm
+        t = np.arange(round(rate * duration)) / rate
+        hz = 150 + int(sha256(line.text.encode()).hexdigest()[:6], 16) % 140
+        envelope = np.minimum(1, np.minimum(t, duration - t) * 50)
+        tone = (0.12 + 0.06 * np.cos(20 * t)) * np.sin(2 * np.pi * hz * t) * envelope
+        sf.write(path, tone, rate, format="WAV")
+        return {"reported_usd": "0"}
+
+
+class ElevenLabs:
+    paid = True
+
+    def __init__(self, profile: Profile):
+        if profile.model not in {"eleven_multilingual_v2", "eleven_flash_v2_5"}:
+            raise ValueError("Use eleven_multilingual_v2 or eleven_flash_v2_5 for speed control")
+        if profile.usd_per_k < (
+            Decimal("0.08") if profile.model.endswith("_v2") else Decimal("0.04")
+        ):
+            raise ValueError(
+                "Rate below supported list price. Set a conservative rate including premiums"
+            )
+        self.profile = profile
+        self.voice = os.environ.get(profile.voice_env, "")
+
+    def identity(self) -> str:
+        if not re.fullmatch("[A-Za-z0-9_-]{5,128}", self.voice):
+            raise ValueError(f"Set {self.profile.voice_env} privately before estimating")
+        return sha256(self.voice.encode()).hexdigest()
+
+    def estimate(self, line: Line) -> Decimal:
+        if len(line.text) > 10000:
+            raise ValueError("Split narration into segments of at most 10,000 characters")
+        return self.profile.usd_per_k * len(line.text) / 1000
+
+    def preflight(self) -> None:
+        if not os.environ.get("ELEVENLABS_API_KEY") or not self.profile.rights.strip():
+            raise ValueError("Set ELEVENLABS_API_KEY and document voice rights before generation")
+        self.identity()
+
+    def speak(self, line: Line, path: Path) -> dict:
+        self.preflight()
+        key = os.environ["ELEVENLABS_API_KEY"]
+        p = self.profile
+        body = {
+            "model_id": p.model,
+            "text": line.text,
+            "voice_settings": {
+                "speed": p.speed,
+                "stability": p.stability,
+                "similarity_boost": p.similarity,
+                "style": p.style,
+            },
+        }
+        conn = HTTPSConnection("api.elevenlabs.io", timeout=90)
+        try:
+            conn.request(
+                "POST",
+                f"/v1/text-to-speech/{self.voice}?output_format=pcm_24000",
+                json.dumps(body).encode(),
+                {"xi-api-key": key, "Content-Type": "application/json"},
+            )
+            response = conn.getresponse()
+            if response.status == 429 or response.status >= 500:
+                raise TransientError(f"Speech provider HTTP {response.status}")
+            if response.status != 200:
+                raise ValueError(
+                    f"Speech provider HTTP {response.status}. Check plan, model and credentials"
+                )
+            raw = response.read(64_000_001)
+            if (
+                not raw
+                or len(raw) % 2
+                or len(raw) > 64_000_000
+                or "json" in response.headers.get("content-type", "")
+            ):
+                raise ValueError("Invalid PCM response")
+            usage = {k: response.headers.get(k) for k in ("character-cost", "request-id")}
+        except (OSError, HTTPException) as exc:
+            raise TransientError("Speech transport interrupted") from exc
+        finally:
+            conn.close()
+        sf.write(path, np.frombuffer(raw, dtype="<i2"), 24000, format="WAV")
+        return {**usage, "reported_usd": None}
+
+
+VOICES: dict[str, type[Voice]] = {"mock": Mock, "elevenlabs": ElevenLabs}

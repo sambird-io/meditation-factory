@@ -1,0 +1,77 @@
+{
+  "id": "a-gentle-start",
+  "version": 1,
+  "title": "A Gentle Start",
+  "description": "A morning practice with a patch of light and a single next step",
+  "audience": "Adults",
+  "objective": "Make the first task feel more approachable.",
+  "target_s": 180.0,
+  "category": "Morning",
+  "language": "en-GB",
+  "tags": [
+    "morning",
+    "intention",
+    "attention"
+  ],
+  "safety": [
+    "Practise somewhere safe to pause, away from traffic and machinery.",
+    "Keep your eyes open if you wish. Stop if uncomfortable."
+  ],
+  "brief": "Write for someone waking up to a long list of responsibilities. A morning practice with a patch of light and a single next step. Use an unhurried British voice and no music.",
+  "prompt_version": "manual",
+  "narration": "default",
+  "ambience": "quiet",
+  "opening": "Start at speaking volume, with an easy first phrase.",
+  "closing": "Soften the last phrase without dropping the final word.",
+  "artwork": null,
+  "segments": [
+    {
+      "id": "arrive",
+      "text": "Before you get on with the day, find a place where you can sit for a little while. Feel free to move, or stop, whenever you need to.",
+      "direction": "Meet the listener quietly, without a bright greeting.",
+      "pause_s": 4.0
+    },
+    {
+      "id": "light",
+      "text": "With your eyes open, see if you can find a patch of light. Or feel the warmth of one hand against the other.",
+      "direction": "Let the final phrase fall gently.",
+      "pause_s": null
+    },
+    {
+      "id": "detail",
+      "text": "Notice the edge of that light. Perhaps there's a clear line where it ends. Perhaps it fades into the shade.",
+      "direction": "Give equal weight to both possibilities.",
+      "pause_s": null
+    },
+    {
+      "id": "list",
+      "text": "By now you may already be thinking about what needs doing today. I wonder which thing came to mind first.",
+      "direction": "Acknowledge the interruption without a change of pace.",
+      "pause_s": 6.0
+    },
+    {
+      "id": "step",
+      "text": "What would the very beginning of that task look like? Just the first movement. Reaching for the kettle, perhaps, or finding a pen.",
+      "direction": "Sound curious, without pressing for an answer.",
+      "pause_s": null
+    },
+    {
+      "id": "return",
+      "text": "Leave the task there for a moment. Come back to the light, or the warmth of your hands.",
+      "direction": "Stay matter of fact.",
+      "pause_s": null
+    },
+    {
+      "id": "notice",
+      "text": "Has anything changed in the time you've been here?",
+      "direction": "Allow time to look again.",
+      "pause_s": null
+    },
+    {
+      "id": "leave",
+      "text": "Take in the room around you. When you're ready, choose how you'd like to begin.",
+      "direction": "Keep the last words clear and close.",
+      "pause_s": 5.0
+    }
+  ]
+}

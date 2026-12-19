@@ -1,0 +1,83 @@
+{
+  "id": "finding-peace-in-uncertainty",
+  "version": 1,
+  "title": "Finding Peace in Uncertainty",
+  "description": "A listening practice for the stretch of time before an answer arrives",
+  "audience": "Adults",
+  "objective": "Notice the difference between waiting and predicting.",
+  "target_s": 240.0,
+  "category": "Acceptance",
+  "language": "en-GB",
+  "tags": [
+    "acceptance",
+    "listening",
+    "uncertainty"
+  ],
+  "safety": [
+    "Practise somewhere safe to pause, away from traffic and machinery.",
+    "Keep your eyes open if you wish. Stop if uncomfortable."
+  ],
+  "brief": "Write for an adult waiting for news. A listening practice for the stretch of time before an answer arrives. Avoid reassurance about the outcome.",
+  "prompt_version": "manual",
+  "narration": "default",
+  "ambience": "quiet",
+  "opening": "Start at speaking volume, with an easy first phrase.",
+  "closing": "Soften the last phrase without dropping the final word.",
+  "artwork": null,
+  "segments": [
+    {
+      "id": "here",
+      "text": "While you're waiting for news, a few minutes can feel very long. If you're somewhere you can pause, you're welcome to spend these minutes here. Stop whenever you like.",
+      "direction": "Use level, companionable speech.",
+      "pause_s": 6.0
+    },
+    {
+      "id": "sound",
+      "text": "Keeping your eyes open if you prefer, listen for something that comes and goes. A voice in the distance, perhaps. A passing car.",
+      "direction": "Be specific and light.",
+      "pause_s": null
+    },
+    {
+      "id": "edge",
+      "text": "See if you can catch the moment that sound disappears. Where exactly does it end?",
+      "direction": "Let the question trail into silence.",
+      "pause_s": null
+    },
+    {
+      "id": "waiting",
+      "text": "As you wait for another sound, notice what your attention does. Perhaps it leans towards a particular place.",
+      "direction": "Leave room for a different experience.",
+      "pause_s": null
+    },
+    {
+      "id": "guess",
+      "text": "You might even have a good idea of what you'll hear next. Give yourself a little time to find out.",
+      "direction": "Offer an observation, without correction.",
+      "pause_s": null
+    },
+    {
+      "id": "news",
+      "text": "When something matters, the mind can spend a long time trying out possible endings. You can leave the question open for now.",
+      "direction": "Slower, without a dramatic pause.",
+      "pause_s": null
+    },
+    {
+      "id": "known",
+      "text": "Come back to something you can check for yourself. The sound that's here now. The feel of the surface beneath you.",
+      "direction": "Stress the concrete nouns gently.",
+      "pause_s": null
+    },
+    {
+      "id": "choice",
+      "text": "Choose one of those details and stay with it for a while. If you drift away, see what's here when you return.",
+      "direction": "Keep the invitation optional.",
+      "pause_s": null
+    },
+    {
+      "id": "close",
+      "text": "As you take in your surroundings again, consider what would help you through the next few minutes. Give yourself time to choose.",
+      "direction": "End with quiet conviction.",
+      "pause_s": 6.0
+    }
+  ]
+}
