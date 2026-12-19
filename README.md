@@ -1,2 +1,52 @@
-# meditation-factory
-Generic, open-source, provider-agnostic meditation production platform.
+# Meditation Factory
+
+A local, provider-independent production engine for guided meditation. Start with a brief or your own paragraphs. Edit the script, choose a voice and sound bed, estimate costs, render separate tracks and review the finished recording before exporting a catalogue.
+
+**Pre-release · Python 3.11+ · macOS and Linux.** The offline provider makes timing tones. The ElevenLabs adapter is tested against a simulated transport. Professional narration and the reference listening benchmark await a licensed, budget-approved trial.
+
+## Try a three-minute production
+
+Install Python 3.11+ and FFmpeg with libmp3lame. On macOS use `brew install python ffmpeg`. On a recent Ubuntu release use `sudo apt install python3 python3-venv ffmpeg libsndfile1`. Use WSL2 on Windows for now. From this checkout run the following.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+studio="$(mktemp -d)"
+cp examples/demo/*.json "$studio/"
+meditate -w "$studio" show a-gentle-start
+meditate -w "$studio" estimate a-gentle-start
+```
+
+Read the script and directions. Once satisfied, use your own name for the review.
+
+```sh
+meditate -w "$studio" review a-gentle-start --by "Editor"
+meditate -w "$studio" authorize a-gentle-start --max-usd 0
+meditate -w "$studio" render a-gentle-start
+meditate -w "$studio" qa a-gentle-start
+meditate -w "$studio" preview a-gentle-start
+```
+
+Open the returned MP3 path at low volume. Expect tones separated by deliberate pauses. This tests timing, metering and export. Use a durable directory outside the repository for real work.
+
+## Make your own
+
+```sh
+meditate -w "$studio" new morning "A ten-minute morning practice for a busy day"
+meditate -w "$studio" new shore "An afternoon reset" --script my-script.txt --seconds 300
+```
+
+Edit the resulting JSON in your preferred text editor. A blank line separates imported takes. The local writer uses original English templates or your own passages. It does not call a language model. The same review commands work on either input.
+
+- [Creator guide](docs/creator.md) covers mixing, budgets, recovery, listening, approval and export.
+- [Writing and safety](docs/editorial.md) explains the editable format, review rules and evidence.
+- [Audio guide](docs/audio.md) explains source preparation, licensing and technical measurements.
+- [Provider research and cost model](docs/research.md) covers speech choices, storage and playback.
+- [Architecture and integration](docs/architecture.md) describes private workspaces, providers and catalogue v1.
+- [Delivery record and roadmap](docs/plan.md) lists completed checks and release gates.
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+## Rights
+
+The repository includes the [Apache License 2.0](LICENSE). No third-party recordings, voice profiles or weights ship here. Verify commercial, attribution and distribution rights independently for the text, narrator, ambient layers, artwork and generated output. An automated pass cannot establish listener safety, legal clearance or emotional quality.

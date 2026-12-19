@@ -1,0 +1,78 @@
+# Architecture and private integration
+
+## Decision record
+
+**001 · Local, sequential Python CLI.** One writer takes a non-blocking POSIX file lock per workspace. Commands emit JSON lines. Pydantic validates contracts, NumPy and SciPy process samples, libsndfile handles files and FFmpeg masters and verifies both encodings. No server, queue or database is required. Measure real creator friction before adding a studio. Native Windows needs a lock implementation and codec validation.
+
+**002 · Independent sources and immutable approvals.** A production is identified by slug, version and a SHA-256 of the validated script, full workspace settings, voice fingerprint, engine version and file-layer hashes. Edits open another draft. Reusing an exact snapshot reopens its prior state. The input includes profile names, model identifiers, briefing, prompt version, safety, asset licences and direction. Voice IDs stay in the environment. Preserve private records linking fingerprints to licences.
+
+**003 · Authorise before spend.** A separate cache key hashes provider identity, speech settings, spoken text, language, direction and any explicit retake token. It excludes mix, pricing, target length and pause settings. Only uncached speech is estimated. For each paid attempt the engine checks the approved cumulative ID/version cap, workspace job ceiling and UTC calendar-month ceiling. It atomically records a pending reservation before the request. A successful return adds reported usage. There is no automatic refund for ambiguous failures. Bounded retries use a new reservation with exponential backoff. A crash after a remote call and before cache persistence can still cause a second charge. Reconcile first.
+
+**004 · Technical and human gates.** Draft → script reviewed → approved for generation → generated → quality checked → human reviewed → approved → published → retired. A failed check blocks listening sign-off. Rerendering before approval clears the current build and requires another review. Approving requires successful QA and unchanged output hashes. Publishing repeats verification, copies only selected public assets via a staging directory, then atomically updates the catalogue. A repeated export is idempotent for an identical version. A conflict requires a new version. Retirement leaves old files intact for audit. Mock publications use a separate sandbox.
+
+## Disk layout
+
+| Location | Purpose |
+| --- | --- |
+| `workspace.json`, `<id>.json`, optional beds | Private versioned inputs. No secrets. |
+| `.factory/usage/*.json` | One immutable reservation amount per attempt with pending or completed status. Shared across revisions. |
+| `private/takes/` | Checksum-verified mono PCM cache and provider usage. |
+| `private/<id>/v<n>/<revision>/` | Inputs, state, events and per-build stems, master, MP3, transcript, quality and cost reports. |
+| `sandbox/` | Test catalogue, kept away from applications. |
+| `published/` | Local approved packages and live index. |
+
+Configure the private and published directory names through `storage` and `publication`. Keep them distinct. Use a trusted local filesystem. Never repurpose an old private directory as public. Back up the whole tree securely. The monthly ledger is local to one workspace and scans one JSON file per paid attempt. Use vendor limits across workspaces. Benchmark or index the ledger before large-scale concurrent deployment.
+
+## Extension points
+
+Use installed Python code in a private launcher. Configuration cannot dynamically import arbitrary code.
+
+- Implement `scripts.DraftProvider` or supply a validated manifest. Use `scripts.ContentCheck` functions in `Production(checks=(review, your_check), ...)`. Include the standard review. Models with external spend need their own explicit pre-authorisation and accounting.
+- Pass `providers={"custom": YourVoice}` to `Production`. A factory accepts `Profile` and returns a `Voice`. Provide a stable non-secret identity, pure USD estimate per line, preflight and mono WAV synthesis. Return non-secret usage only. Set `paid` truthfully, use `TransientError` only for retryable failures and version the identity when behaviour changes.
+- Supply a licensed generator output as a file layer. For different processing inject an `engine.Renderer`. It accepts ordered speech and gaps, layer specs, mastering settings, output directory, workspace and title. Preserve the master, MP3, stems and QA contract. Pin the launcher version and revise content when swapping custom code.
+- Implement `delivery.Destination` for storage and publication. `sync` verifies live asset paths and hashes before calling `put`. Publish the catalogue last and keep previous assets available until consumers switch. An example using `Directory` is below. Call integrations under a single writer. Python entry points do not acquire the CLI lock for you.
+
+## Private application recipe
+
+Use a separate, access-controlled repository or directory. Install this engine at a tested immutable Git commit with `python -m pip install "git+https://github.com/sambird-io/meditation-factory.git@${ENGINE_COMMIT}"` after that commit is available. A locally built wheel also works. Lock resolved dependencies privately and record `ffmpeg -version`. Initialise the workspace with `meditate -w /path/to/private-studio init`. Keep brand, audience policies, custom passages, licensed beds, voice environment references and terms there. Use the [creator workflow](creator.md). Only the delivery directory should cross into the application.
+
+```python
+from pathlib import Path
+from meditation_factory.workspace import Store
+from meditation_factory.delivery import Directory, sync
+
+sync(Store(Path("private-studio")), Directory(Path("app-assets")))
+```
+
+### Catalogue v1
+
+Read UTF-8 `catalogue.json` as an object with integer `schema_version: 1` and `items`. Each item has `id`, positive integer `version`, `title`, `description`, `language`, `category`, `audience`, `tags`, `duration_s`, `safety`, nullable `artwork`, `accessibility` (transcript and synthetic voice flags), `status` and `assets`. Each asset has a relative path and lowercase SHA-256. The local export also includes per-version `item.json`. Optional artwork references need separate hosting. Multiple versions may coexist. Choose the highest published version per ID unless the client pins a release. Refresh the whole list to honour withdrawals.
+
+```python
+import hashlib
+import json
+from pathlib import Path
+
+root = Path("app-assets").resolve()
+catalogue = json.loads((root / "catalogue.json").read_text(encoding="utf8"))
+if catalogue["schema_version"] != 1:
+    raise ValueError("Unsupported catalogue")
+latest = {}
+for item in catalogue["items"]:
+    if item["status"] == "published" and item["version"] > latest.get(item["id"], {}).get(
+        "version", 0
+    ):
+        latest[item["id"]] = item
+for item in latest.values():
+    for name in ("mobile.mp3", "transcript.txt"):
+        asset = item["assets"][name]
+        path = (root / asset["path"]).resolve()
+        if (
+            not path.is_relative_to(root)
+            or hashlib.sha256(path.read_bytes()).hexdigest() != asset["sha256"]
+        ):
+            raise ValueError("Invalid media")
+        print(item["title"], name, path)
+```
+
+Use authenticated transport, access controls and a trusted deployment process. Checksums detect changed bytes. They cannot authenticate an untrusted catalogue.

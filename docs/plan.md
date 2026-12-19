@@ -15,3 +15,18 @@ Use a single installable Python CLI. Keep narrative, direction and mix decisions
 - A single writer and local disk suit a solo operator producing hundreds of recordings sequentially. Remote workers and account-wide budgets need coordination outside this design.
 - Distribution should be cheap and repeatable. Keep private inputs separate, publish a small allowlist, pin the engine and archive source takes. Keep hosted services out of the trusted path except for explicitly authorised speech.
 - Reuse FFmpeg and validated schemas. Isolate vendor-specific controls. Ship no weights, licensed beds, credentials or generated recordings. Expert review remains necessary for specialist content.
+
+## First engineering checkpoint · 19 December 2026
+
+Local validation used macOS x86-64, Python 3.14.2 and a separately installed FFmpeg 9.0.2. All 55 tests passed, covering the real file pipeline with synthetic input, fake network responses, budget failure, retry exhaustion, interruption, cache reuse, altered inputs, selected regeneration, DSP faults, tamper checks, catalogue lifecycle and delivery. Ruff passed. A wheel was built. pip-audit found no known vulnerabilities in the resolved environment after upgrading tooling. Secret scanning is part of CI.
+
+Five isolated mock renders totalled 16 minutes. All passed and exported through simulated review in a disposable test sandbox. The live catalogue stayed absent. All masters measured −16.0 LUFS. MP3s measured −16.4 to −16.5 LUFS. Timing differed from target by at most 0.00005 s. These results apply to test tones only. No real narration or creative sign-off took place. No paid calls were made.
+
+## Prioritised roadmap
+
+1. **Release gate.** Check GitHub Actions, confirm supplier rights, budget and data handling. Render one licensed reference. Review each word and transition, measure costs against billing and collect a listening assessment. Keep the rest of the library on hold until then.
+2. **Quality and reliability.** Calibrate noise and timing thresholds with authorised diverse speech. Add optional transcript alignment to detect omissions and repeats. Evaluate neighbourhood context, take selection across revisions and exact vendor usage reconciliation. Test recovery after network loss and disk exhaustion.
+3. **Scale.** Benchmark 30-minute originals and 500-item workspaces, index the ledger if needed, freeze release dependencies, generate a software bill of materials and validate native Windows locking and codecs.
+4. **Adoption.** Compare a local speech model and structured writer on the same review rubric. Consider a local listening and editing interface after observing creators. Defer hosted systems and billing.
+
+Resume with the creator guide, test suite and the first outstanding gate. Record the tested commit, provider model, versioned private workspace, budget, licence evidence and review results outside this repository.
