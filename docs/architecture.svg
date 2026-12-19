@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 744" width="1080" height="744" role="img" aria-labelledby="title description">
+  <title id="title">Meditation Factory production architecture</title>
+  <desc id="description">In a private local workspace the CLI validates a script and estimates spend before authorisation. Reuse cached audio or reserve the cost of a new hosted voice take. Mix with optional ambience and measure the outputs. Only reviewed and approved releases can reach the application catalogue. Mock audio stays in the sandbox.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#407468"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; fill: #173e36; }
+      .zone { font-weight: 700; font-size: 15px; letter-spacing: 2px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .detail { font-size: 17px; fill: #425c56; }
+      .edge { font-size: 15px; font-weight: 600; fill: #37695e; }
+      .line { stroke: #407468; stroke-width: 2.2; marker-end: url(#arrow); fill: none; }
+      .node { fill: #fff; stroke: #b5cdc4; stroke-width: 1.5; }
+      .gate { fill: #fff4da; stroke: #c89b4e; stroke-width: 1.5; }
+    </style>
+  </defs>
+  <rect width="1080" height="744" rx="22" fill="#fcfbf7"/>
+  <rect x="18" y="18" width="696" height="708" rx="16" fill="#eaf2ee"/>
+  <text x="44" y="53" class="zone">PRIVATE WORKSPACE</text>
+  <text x="688" y="53" class="detail" text-anchor="end">Local CLI · one writer</text>
+
+  <!-- Inputs and generation approval -->
+  <rect class="node" x="44" y="78" width="272" height="110" rx="12"/>
+  <text x="64" y="110" class="title">Brief or script</text>
+  <text x="64" y="140" class="detail">Versioned manifest</text>
+  <text x="64" y="165" class="detail">Voice and mix profiles</text>
+  <path class="line" d="M316 133H365"/>
+  <rect class="gate" x="368" y="78" width="320" height="110" rx="12"/>
+  <text x="388" y="110" class="title">Review and authorise</text>
+  <text x="388" y="140" class="detail">Check script, timing and cost</text>
+  <text x="388" y="165" class="detail">Set the generation limit</text>
+  <path class="line" d="M528 188V235"/>
+
+  <!-- Source takes and optional external synthesis -->
+  <rect class="node" x="44" y="238" width="272" height="116" rx="12"/>
+  <text x="64" y="271" class="title">Local sources</text>
+  <text x="64" y="302" class="detail">Licensed or generated beds</text>
+  <text x="64" y="328" class="detail">Pause and fade settings</text>
+  <rect class="node" x="368" y="238" width="320" height="116" rx="12"/>
+  <text x="388" y="271" class="title">Narration by segment</text>
+  <text x="388" y="302" class="detail">Reuse verified takes or render</text>
+  <text x="388" y="328" class="detail">locally with the timing mock</text>
+  <rect x="770" y="153" width="288" height="186" rx="14" fill="#e9effa" stroke="#aabbda" stroke-width="1.5"/>
+  <text x="792" y="188" class="zone" style="fill:#3d597d">OPTIONAL · HOSTED</text>
+  <text x="792" y="227" class="title">Speech provider</text>
+  <text x="792" y="258" class="detail">Uncached narration only</text>
+  <text x="792" y="284" class="detail">The CLI reserves costs</text>
+  <text x="792" y="310" class="detail">before each request</text>
+  <path class="line" d="M688 268H767"/>
+  <text x="729" y="257" class="edge" text-anchor="middle">Text</text>
+  <path class="line" d="M770 327H691"/>
+  <text x="729" y="316" class="edge" text-anchor="middle">Audio</text>
+
+  <!-- Private processing and release gates -->
+  <path class="line" d="M180 354V403"/>
+  <path class="line" d="M528 354V380H258V403"/>
+  <rect class="node" x="44" y="406" width="272" height="122" rx="12"/>
+  <text x="64" y="440" class="title">Mix and master</text>
+  <text x="64" y="470" class="detail">Insert sample-timed gaps</text>
+  <text x="64" y="496" class="detail">Duck beds and limit peaks</text>
+  <path class="line" d="M316 467H365"/>
+  <rect class="gate" x="368" y="406" width="320" height="122" rx="12"/>
+  <text x="388" y="440" class="title">Verify and approve</text>
+  <text x="388" y="470" class="detail">Audio QA and checksum checks</text>
+  <text x="388" y="496" class="detail">Human listening and sign-off</text>
+  <path class="line" d="M180 528V583"/>
+  <rect class="node" x="44" y="586" width="272" height="112" rx="12"/>
+  <text x="64" y="621" class="title">Private archive</text>
+  <text x="64" y="650" class="detail">Takes, stems, WAV master</text>
+  <text x="64" y="675" class="detail">Inputs, costs and reports</text>
+  <path class="line" d="M528 528V583"/>
+  <text x="540" y="561" class="edge">Test export</text>
+  <rect class="node" x="368" y="586" width="320" height="112" rx="12" stroke-dasharray="6 4"/>
+  <text x="388" y="621" class="title">Sandbox</text>
+  <text x="388" y="650" class="detail">Isolated test catalogue</text>
+  <text x="388" y="675" class="detail">Required for mock audio</text>
+
+  <!-- Only approved releases cross into delivery -->
+  <path class="line" d="M688 467H767"/>
+  <text x="729" y="456" class="edge" text-anchor="middle">Live</text>
+  <rect x="770" y="406" width="288" height="153" rx="14" fill="#194e44"/>
+  <text x="792" y="440" class="zone" style="fill:#c2e6d6">PUBLICATION</text>
+  <text x="792" y="477" class="title" style="fill:#fff">Catalogue v1</text>
+  <text x="792" y="507" class="detail" style="fill:#ecfaf3">MP3, transcript, metadata</text>
+  <text x="792" y="532" class="detail" style="fill:#ecfaf3">and asset checksums</text>
+  <path class="line" d="M914 559V607"/>
+  <rect class="node" x="770" y="610" width="288" height="88" rx="12"/>
+  <text x="792" y="646" class="title">Consumer app</text>
+  <text x="792" y="674" class="detail">Play existing recordings</text>
+</svg>

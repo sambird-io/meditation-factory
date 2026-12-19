@@ -1,5 +1,13 @@
 # Architecture and private integration
 
+## Production and publication
+
+![Production flow from the private script through speech, mixing, technical checks and human approval to the application catalogue](architecture.svg)
+
+Read the diagram from the brief at the top left. The two amber steps require a decision from the creator. The first limits generation spend. The second controls release. If a check fails, correct the affected input or take, render again and repeat the checks before approval.
+
+The hosted path is optional. A change to the bed or pauses can reuse verified speech. The CLI retains the master and source tracks locally. Consumer apps play the approved MP3 without calling a speech provider.
+
 ## Decision record
 
 **001 · Local, sequential Python CLI.** One writer takes a non-blocking POSIX file lock per workspace. Commands emit JSON lines. Pydantic validates contracts, NumPy and SciPy process samples, libsndfile handles files and FFmpeg masters and verifies both encodings. No server, queue or database is required. Measure real creator friction before adding a studio. Native Windows needs a lock implementation and codec validation.

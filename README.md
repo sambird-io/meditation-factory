@@ -4,6 +4,8 @@ A local, provider-independent production engine for guided meditation. Start wit
 
 **Pre-release · Python 3.11+ · macOS and Linux.** The offline provider makes timing tones. The ElevenLabs adapter is tested against a simulated transport. Professional narration and the reference listening benchmark await a licensed, budget-approved trial.
 
+[![Architecture showing the private workspace, optional voice provider, review gates and approved catalogue](docs/architecture.svg)](docs/architecture.md)
+
 ## Try a three-minute production
 
 Install Python 3.11+ and FFmpeg with libmp3lame. On macOS use `brew install python ffmpeg`. On a recent Ubuntu release use `sudo apt install python3 python3-venv ffmpeg libsndfile1`. Use WSL2 on Windows for now. From this checkout run the following.
