@@ -234,6 +234,8 @@ def test_eleven_contract(tmp_path, monkeypatch):
 
     import soundfile as sf
 
+    requests = []
+
     class Transport:
         status = 200
         headers: ClassVar[dict] = {"character-cost": "5", "request-id": "test"}
@@ -243,6 +245,7 @@ def test_eleven_contract(tmp_path, monkeypatch):
 
         def request(self, method, url, body, headers):
             assert method == "POST" and url.endswith("output_format=pcm_24000")
+            requests.append(json.loads(body))
             assert json.loads(body)["text"] == "Hello"
             assert "stage notes" not in body.decode()
 
@@ -264,6 +267,11 @@ def test_eleven_contract(tmp_path, monkeypatch):
     wav = tmp_path / "speech.wav"
     assert v.speak(line, wav)["character-cost"] == "5"
     assert sf.info(wav).samplerate == 24000
+    assert not {"next_text", "previous_text"}.intersection(requests[-1])
+    line = voices.Line("Hello", "en-GB", "stage notes", "One.", "Next.")
+    assert v.estimate(line) == Decimal("0.00112")
+    v.speak(line, wav)
+    assert requests[-1]["previous_text"] == "One." and requests[-1]["next_text"] == "Next."
     Transport.status = 429
     with pytest.raises(TransientError):
         v.speak(line, wav)

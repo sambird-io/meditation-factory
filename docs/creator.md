@@ -18,8 +18,15 @@ Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering,
 
 - Choose `narration` and `ambience` by profile key. For natural woodland use a licensed file as shown in [mixing](audio.md). Built-in rain and surf are synthetic.
 - Use `wpm` for timing prediction. Flexible pauses share remaining time after measuring speech and deducting fixed gaps. The weights are `sentence_s` for short cues under eight words, `paragraph_s` for the final gap, and `reflective_s` otherwise. Only an explicit segment `pause_s` is an absolute duration. Long targets with sparse text can create long rests. Read the estimate.
+- To shape the practice, give a flexible segment a positive `pause_weight` up to 120. It replaces its default weight. If two flexible gaps have weights 2 and 5 they divide the available silence in that ratio. Use either a weight or a fixed `pause_s` per segment. Check the measured gaps in [the audio guide](audio.md#listening-across-a-pause).
 - Choose `tolerance_s` to allow small timing deviations. If using entirely fixed pauses, make sure both the predicted and actual speech can fit. Leave a flexible gap to absorb variations.
 - Use `reviewers` to restrict names or leave empty for any named operator. Set `separate_approver` to require a different person from both editor and listener. Names are attestations on a trusted local machine.
+
+## Optional speech context
+
+Set `neighbour_context` to `true` on the voice profile to include up to 240 characters from each adjoining passage after pronunciation substitutions. The direct ElevenLabs adapter sends those excerpts separately from the words to speak. Directions remain private. Confirm that these extra words may go to the provider. The default is off. This setting does not control external studio tools.
+
+With context enabled a text change may invalidate up to three takes. The estimate and ledger conservatively count the extra characters. Check the new estimate before authorising. Changes to pauses alone reuse unchanged speech. New configuration fields change the input snapshot, so retain prior workspaces and the original engine for older reviews.
 
 ## Produce and listen
 
@@ -36,7 +43,7 @@ meditate -w "$studio" cost morning
 meditate -w "$studio" list
 ```
 
-Open the returned paths in an audio player. Check the first and last phrase, every join and the full running order. Change text in one segment to invalidate just that take. Recheck the new revision with review and authorize. To request a different performance of unchanged words use `render morning --redo s01` before final approval. A mock replay produces the same sound. Changing only a bed reuses the original cached narration. Explicit retakes are pinned to the current revision. Preserve their source IDs if moving to another revision.
+The `qa` output includes `transitions`. For each `listen_for` cue, start playback in the preceding sentence and listen through the pause. Open the returned paths in an audio player. Check the first and last phrase, every join and the full running order. With the default profile, editing one passage invalidates just that take. Recheck the new revision with review and authorize. To request a different performance of unchanged words use `render morning --redo s01` before final approval. A mock replay produces the same sound. Changing only a bed reuses the original cached narration. Explicit retakes are pinned to the current revision. Preserve their source IDs if moving to another revision.
 
 For a batch, append IDs to `estimate`, `review`, `authorize` or `render`. A cap applies **per ID and version**. Run sequentially in a single workspace. A command error stops the batch. Technical failures yield exit 1 and allow other renders to finish. Use `list` to inspect progress. Never bulk-approve final audio.
 

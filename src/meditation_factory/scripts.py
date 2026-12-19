@@ -29,6 +29,13 @@ class Segment(EditorialModel):
     text: Line
     direction: Line = "Conversational, leaving room for the listener."
     pause_s: float | None = Field(default=None, ge=0)
+    pause_weight: float | None = Field(default=None, gt=0, le=120)
+
+    @model_validator(mode="after")
+    def pause_mode(self) -> Self:
+        if self.pause_weight is not None and self.pause_s is not None:
+            raise ValueError("Choose either pause_s or pause_weight")
+        return self
 
 
 class Manifest(EditorialModel):

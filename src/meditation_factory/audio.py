@@ -14,6 +14,8 @@ import numpy as np
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import continuity
+
 
 class Layer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -232,7 +234,7 @@ def render(
         raise ValueError("Supply one nonnegative pause per clip")
     cfg = settings
     issues: list[str] = []
-    spans, levels = [], []
+    spans, levels, takes = [], [], []
     voice, bed = out / "voice.wav", out / "bed.wav"
     master, mobile = out / "master.wav", out / "mobile.mp3"
     with sf.SoundFile(voice, "w", cfg.rate, 1, subtype="FLOAT") as stem:
@@ -240,6 +242,7 @@ def render(
         for i, (clip, pause) in enumerate(zip(clips, pauses, strict=True), start=1):
             x, level = _segment(clip, cfg, i, issues)
             levels.append(level)
+            takes.append({**continuity.describe(x, cfg.rate), "level_db": level})
             spans.append((stem.tell(), stem.tell() + len(x)))
             stem.write(x)
             samples = round(pause * cfg.rate)
@@ -301,5 +304,7 @@ def render(
         "segment_db": levels,
         "speech_bed_db": bed_db,
         "speech_frames": spans,
+        "takes": takes,
+        "transitions": continuity.compare(takes, spans, cfg.rate),
         "rate": cfg.rate,
     }

@@ -16,9 +16,15 @@ Reviewed 19 December 2026. Prices in USD are planning inputs. Confirm the select
 
 The [create speech endpoint](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) returns binary audio. Request 24 kHz PCM to avoid a lossy source and verify plan access. [Response headers](https://elevenlabs.io/docs/api-reference/introduction) may report character cost and request ID. There is no assumed final dollar receipt. Language metadata travels with the job. Multilingual v2 detects language from the text and the selected voice affects accent.
 
-Use connected thoughts, typically one to three related sentences. Single-word calls can reset intonation, longer calls may bury an important silence and increase retake costs. The first adapter sends each take independently, with consistent settings. It omits context requests to preserve independent caching. Merge adjacent lines if a boundary sounds unnatural. Keep intentional silence on the timeline. Audition the transitions and noise floor before expanding the library.
+Use connected thoughts, typically one to three related sentences. Single-word calls can reset intonation, longer calls may bury an important silence and increase retake costs. The adapter sends each take independently by default. Optional surrounding text uses [previous_text and next_text](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) to help connect phrases. Check the result by ear. An API contract test can verify the request fields but cannot establish that a voice stays consistent. Merge adjacent lines if a boundary sounds unnatural. Keep intentional silence on the timeline. Audition the transitions and noise floor before expanding the library.
 
 [ebook2audiobook](https://github.com/DrewThomasson/ebook2audiobook) is useful prior art for multi-engine book conversion. This engine needs a narrower review and timing model, reusable beds and separate catalogue approval. Reuse FFmpeg, libsndfile, SciPy and NumPy for DSP. See [audio](audio.md) for mastering sources, commercial effects licensing and procedural alternatives, and [editorial](editorial.md) for writing engines, competing catalogues and safety.
+
+## Listening study
+
+We sampled the opening, middle and closing of three short guided practices and inspected quiet intervals throughout each track. Peter Morgan’s *Three minute breathing* starts conversationally and makes room for an extended practice. In Vidyamala Burch’s *The Tension Release Meditation*, small pauses separate related cues and longer rests follow invitations to explore a sensation. Both are available through [Bradford Teaching Hospitals](https://sparc.bradfordhospitals.nhs.uk/resources/meditation-and-relaxation/). In Diana Winston’s *Body and Sound Meditation*, natural breath and a softer ending remain audible. Listen on [UCLA Mindful](https://www.uclahealth.org/uclamindful/guided-meditations).
+
+A practical test is to ask what the listener is doing during a rest. Give time to look or feel before adding another choice. Keep connected words together. Review the return to speech at normal speed. The three examples suggest different ways to pace a practice. They do not establish a universal pause length. Reference audio, transcripts and speaker profiles are excluded from the project.
 
 ## Budget scenarios
 

@@ -32,18 +32,18 @@ class Renderer(Protocol):
 
 def pauses_for(manifest: scripts.Manifest, profile: Profile, spoken_s: float) -> list[float]:
     fixed = sum(s.pause_s or 0 for s in manifest.segments)
-    weights = [
-        0
-        if s.pause_s is not None
-        else (
-            profile.paragraph_s
-            if i == len(manifest.segments) - 1
-            else profile.sentence_s
-            if len(s.text.split()) < 8
-            else profile.reflective_s
-        )
-        for i, s in enumerate(manifest.segments)
-    ]
+    weights = []
+    for i, s in enumerate(manifest.segments):
+        if s.pause_s is not None:
+            weights.append(0.0)
+        elif s.pause_weight is not None:
+            weights.append(s.pause_weight)
+        elif i == len(manifest.segments) - 1:
+            weights.append(profile.paragraph_s)
+        elif len(s.text.split()) < 8:
+            weights.append(profile.sentence_s)
+        else:
+            weights.append(profile.reflective_s)
     available = max(0, manifest.target_s - spoken_s - fixed)
     total = sum(weights)
     return [
@@ -70,9 +70,17 @@ class Production:
             self.voice = (providers or VOICES)[self.profile.provider](self.profile)
         except KeyError as exc:
             raise ValueError(f"Unknown profile or provider {exc}") from None
+        spoken = [self.profile.spoken(s.text) for s in manifest.segments]
+        context = self.profile.neighbour_context
         self.lines = [
-            Line(self.profile.spoken(s.text), manifest.language, s.direction)
-            for s in manifest.segments
+            Line(
+                spoken[i],
+                manifest.language,
+                s.direction,
+                previous_text=spoken[i - 1][-240:] if context and i else "",
+                next_text=spoken[i + 1][:240] if context and i + 1 < len(spoken) else "",
+            )
+            for i, s in enumerate(manifest.segments)
         ]
         self.issues = [issue for check in checks for issue in check(manifest, cfg.editorial)]
         if self.profile.pronunciation:
@@ -142,12 +150,21 @@ class Production:
     def take_keys(self):
         settings = self.profile.model_dump(
             mode="json",
-            exclude={"rights", "usd_per_k", "sentence_s", "paragraph_s", "reflective_s"},
+            exclude={
+                "neighbour_context",
+                "rights",
+                "usd_per_k",
+                "sentence_s",
+                "paragraph_s",
+                "reflective_s",
+            },
         )
         for s, line in zip(self.m.segments, self.lines, strict=True):
-            key = digest(
-                [self.snapshot["voice"], settings, vars(line), self.state["takes"].get(s.id)]
-            )
+            # Preserve existing take keys when no neighbouring text is sent.
+            fields = {
+                k: v for k, v in vars(line).items() if v or k not in {"previous_text", "next_text"}
+            }
+            key = digest([self.snapshot["voice"], settings, fields, self.state["takes"].get(s.id)])
             yield s.id, line, key
 
     def cached(self, key: str) -> bool:
@@ -185,7 +202,7 @@ class Production:
                     Decimal(self.state["cap"]),
                     self.voice.estimate(line),
                     key,
-                    len(line.text),
+                    len(line.text) + len(line.previous_text) + len(line.next_text),
                 )
             try:
                 usage = self.voice.speak(line, tmp)

@@ -22,6 +22,10 @@ Local validation used macOS x86-64, Python 3.14.2 and a separately installed FFm
 
 Five isolated mock renders totalled 16 minutes. All passed and exported through simulated review in a disposable test sandbox. The live catalogue stayed absent. All masters measured −16.0 LUFS. MP3s measured −16.4 to −16.5 LUFS. Timing differed from target by at most 0.00005 s. These results apply to test tones only. No real narration or creative sign-off took place. No paid calls were made.
 
+## Narration continuity checkpoint
+
+Added per-passage pause weights, optional neighbouring text for speech synthesis and a private transition report. See the [listening study](research.md#listening-study) and [review procedure](audio.md#listening-across-a-pause). Offline tests exercise equal-level pitch and tone changes, edge padding, unvoiced input, repeated rests, context and cache isolation. The direct provider transport uses a stub. Evaluate real contextual synthesis in a separately authorised trial before adopting it. Existing approval and export gates remain in force.
+
 ## Prioritised roadmap
 
 1. **Release gate.** Check GitHub Actions, confirm supplier rights, budget and data handling. Render one licensed reference. Review each word and transition, measure costs against billing and collect a listening assessment. Keep the rest of the library on hold until then.

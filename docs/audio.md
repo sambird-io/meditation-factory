@@ -30,6 +30,25 @@ Use `quiet` when the environment or subject merits full silence. Rain and surf a
 
 Record creator, source URL, licence, evidence of acquisition and obligations in your private records. The `license` field requires a nonblank reference. Verification and any required attribution belong to the publisher. [Freesound](https://freesound.org/help/faq/) has varying asset licences, including non-commercial restrictions. [A Sound Effect's standard agreement](https://www.asoundeffect.com/license-agreement/) covers certain synchronised uses including voice productions and apps, with restrictions. Check each library, seat count and intended distribution before use. Keep raw stems and loops private. No vendor audio ships with this project.
 
+## Listening across a pause
+
+Use the private quality report as a cue sheet. `takes` follows script order. Each entry in `transitions` points to the incoming segment (counting from one). `at_s` approximates its first audible sound. `gap_s` includes quiet material at both clip edges as well as the programmed pause. The estimate uses 40 ms windows within 32 dB of the 95th percentile of nonzero frame power. Breath, room noise and soft consonants can affect the boundaries.
+
+The following thresholds are starting points for listening, based on a single narrator throughout the session.
+
+| Cue | What triggers it | What to check |
+| --- | --- | --- |
+| pitch | Median periodic pitch changes by at least 2.5 semitones | Does a new sentence sound like a different speaker? |
+| tone | The 1.4–4 kHz share of energy below 4 kHz changes by at least 5 dB | Has the voice moved closer or become muffled? |
+| level | Active levels after gain correction differ by at least 3 dB | Is the return startling or hard to hear? |
+| repeated gap | Three or more gaps of at least four seconds fall within a 0.4 s range | Do these instructions call for equally long rests? |
+
+Pitch uses normalised autocorrelation on strong frames in a 65–350 Hz search range. Insufficient periodic evidence gives a null reading. Whisper, unusual registers and harmonics can defeat this estimate. Different vowels and consonants can change the tone cue. These measures summarise whole takes and may miss a change within a passage. A cue never retunes audio, changes a pause or grants listening approval.
+
+1. Listen to the adjoining narration takes without ambience, including the last words before the pause and the first words afterwards. Check the words against the script.
+2. Compare one change at a time at matched playback level. Keep the same narrator and background when testing timing. Mark timestamps where attention goes to the edit. Try an existing alternate before ordering a retake.
+3. Play the final encoded session uninterrupted, including every full pause. Check headphones, a phone speaker and mono playback. Listen for background swells and disappearing final consonants. Record unresolved transitions in the listening notes. Withhold approval if any still distract.
+
 ## What the measurements mean
 
 1. Mono clips are polyphase-resampled. A two-pole high-pass reduces rumble (set `highpass_hz` to 0 to bypass). A bounded adjustment of up to 4 dB towards −23 dBFS active RMS reduces jumps. Six-millisecond edge ramps reduce clicks. Programmed silences are zeros in `voice.wav`, rounded independently to the nearest output sample. Provider silence stays intact. The reported `speech_frames` gives inclusive starts and exclusive ends of supplied clips.

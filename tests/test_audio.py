@@ -30,6 +30,8 @@ def test_stems_and_pauses(tmp_path: Path):
         "Test",
     )
     assert report["passed"], report
+    assert len(report["takes"]) == 2
+    assert report["transitions"][0]["gap_s"] == pytest.approx(4.001, abs=0.08)
     assert report["duration_s"] == pytest.approx(5.952)
     voice, rate = sf.read(tmp_path / "voice.wav")
     assert not voice[rate : round(rate * 5.001)].any()

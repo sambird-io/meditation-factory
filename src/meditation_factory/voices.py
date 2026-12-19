@@ -34,6 +34,7 @@ class Profile(BaseModel):
     stability: Unit = 0.6
     similarity: Unit = 0.75
     style: Unit = 0
+    neighbour_context: bool = False
     pronunciation: dict[str, str] = {}
     sentence_s: float = Field(default=1, ge=0, le=30)
     paragraph_s: float = Field(default=2, ge=0, le=60)
@@ -57,6 +58,8 @@ class Line:
     text: str
     language: str
     direction: str
+    previous_text: str = ""
+    next_text: str = ""
 
 
 class Voice(Protocol):
@@ -119,9 +122,11 @@ class ElevenLabs:
         return sha256(self.voice.encode()).hexdigest()
 
     def estimate(self, line: Line) -> Decimal:
-        if len(line.text) > 10000:
+        # Reserve for every transmitted character, even if the provider discounts context.
+        size = len(line.text) + len(line.previous_text) + len(line.next_text)
+        if size > 10000:
             raise ValueError("Split narration into segments of at most 10,000 characters")
-        return self.profile.usd_per_k * len(line.text) / 1000
+        return self.profile.usd_per_k * size / 1000
 
     def preflight(self) -> None:
         if not os.environ.get("ELEVENLABS_API_KEY") or not self.profile.rights.strip():
@@ -142,6 +147,10 @@ class ElevenLabs:
                 "style": p.style,
             },
         }
+        if line.previous_text:
+            body["previous_text"] = line.previous_text
+        if line.next_text:
+            body["next_text"] = line.next_text
         conn = HTTPSConnection("api.elevenlabs.io", timeout=90)
         try:
             conn.request(
