@@ -6,6 +6,8 @@
   "audience": "Adults",
   "objective": "Make the first task feel more approachable.",
   "target_s": 180.0,
+  "timing": "natural",
+  "purpose": "morning",
   "category": "Morning",
   "language": "en-GB",
   "tags": [
@@ -29,49 +31,49 @@
       "id": "arrive",
       "text": "Before you get on with the day, find a place where you can sit for a little while. Feel free to move, or stop, whenever you need to.",
       "direction": "Meet the listener quietly, without a bright greeting.",
-      "pause_s": 4.0
+      "pause_weight": 3
     },
     {
       "id": "light",
       "text": "With your eyes open, see if you can find a patch of light. Or feel the warmth of one hand against the other.",
       "direction": "Let the final phrase fall gently.",
-      "pause_weight": 3
+      "pause_weight": 4.6
     },
     {
       "id": "detail",
       "text": "Notice the edge of that light. Perhaps there's a clear line where it ends. Perhaps it fades into the shade.",
       "direction": "Give equal weight to both possibilities.",
-      "pause_weight": 5
+      "pause_weight": 6.9
     },
     {
       "id": "list",
       "text": "By now you may already be thinking about what needs doing today. I wonder which thing came to mind first.",
       "direction": "Acknowledge the interruption without a change of pace.",
-      "pause_s": 6.0
+      "pause_weight": 4
     },
     {
       "id": "step",
       "text": "What would the very beginning of that task look like? Just the first movement. Reaching for the kettle, perhaps, or finding a pen.",
       "direction": "Sound curious, without pressing for an answer.",
-      "pause_weight": 4
+      "pause_weight": 5.5
     },
     {
       "id": "return",
       "text": "Leave the task there for a moment. Come back to the light, or the warmth of your hands.",
       "direction": "Stay matter of fact.",
-      "pause_weight": 6
+      "pause_weight": 7.6
     },
     {
       "id": "notice",
       "text": "Has anything changed in the time you've been here?",
       "direction": "Allow time to look again.",
-      "pause_weight": 3.5
+      "pause_weight": 4.8
     },
     {
       "id": "leave",
       "text": "Take in the room around you. When you're ready, choose how you'd like to begin.",
       "direction": "Keep the last words clear and close.",
-      "pause_s": 5.0
+      "pause_s": 4.5
     }
   ]
 }

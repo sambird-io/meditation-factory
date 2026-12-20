@@ -12,7 +12,9 @@ from uuid import uuid4
 
 import soundfile as sf
 
-from . import audio, scripts
+from . import audio, learning, pacing, quality, scripts
+from .recordings import Recorded
+from .reviewer import player
 from .voices import VOICES, Line, Profile, TransientError, Voice
 from .workspace import Store, checksum, digest, now, read, save
 
@@ -31,25 +33,7 @@ class Renderer(Protocol):
 
 
 def pauses_for(manifest: scripts.Manifest, profile: Profile, spoken_s: float) -> list[float]:
-    fixed = sum(s.pause_s or 0 for s in manifest.segments)
-    weights = []
-    for i, s in enumerate(manifest.segments):
-        if s.pause_s is not None:
-            weights.append(0.0)
-        elif s.pause_weight is not None:
-            weights.append(s.pause_weight)
-        elif i == len(manifest.segments) - 1:
-            weights.append(profile.paragraph_s)
-        elif len(s.text.split()) < 8:
-            weights.append(profile.sentence_s)
-        else:
-            weights.append(profile.reflective_s)
-    available = max(0, manifest.target_s - spoken_s - fixed)
-    total = sum(weights)
-    return [
-        s.pause_s if s.pause_s is not None else (available * w / total if total else 0)
-        for s, w in zip(manifest.segments, weights, strict=True)
-    ]
+    return pacing.plan(manifest, profile, spoken_s)
 
 
 class Production:
@@ -67,7 +51,10 @@ class Production:
         try:
             self.profile = cfg.voices[manifest.narration]
             self.layers = cfg.beds[manifest.ambience]
-            self.voice = (providers or VOICES)[self.profile.provider](self.profile)
+            if self.profile.provider == "recorded":
+                self.voice = Recorded(store, manifest)
+            else:
+                self.voice = (providers or VOICES)[self.profile.provider](self.profile)
         except KeyError as exc:
             raise ValueError(f"Unknown profile or provider {exc}") from None
         spoken = [self.profile.spoken(s.text) for s in manifest.segments]
@@ -83,6 +70,10 @@ class Production:
             for i, s in enumerate(manifest.segments)
         ]
         self.issues = [issue for check in checks for issue in check(manifest, cfg.editorial)]
+        if self.profile.provider == "recorded" and (
+            self.profile.pronunciation or self.profile.dictionaries
+        ):
+            self.issues.append("Apply pronunciation rules before importing a recorded take")
         if self.profile.pronunciation:
             pronounced = manifest.model_copy(
                 update={
@@ -102,8 +93,10 @@ class Production:
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.1.0",
+            "engine": "0.2.0",
         }
+        if isinstance(self.voice, Recorded):
+            self.snapshot["recordings"] = self.voice.records
         self.rev = digest(self.snapshot)
         self.dir = self.base / self.rev
         self.file = self.dir / "state.json"
@@ -112,8 +105,17 @@ class Production:
         )
         self.cache = store.private / "takes"
         self.spoken = sum(len(line.text.split()) * 60 / self.profile.wpm for line in self.lines)
-        self.pauses = pauses_for(manifest, self.profile, self.spoken)
-        if abs(self.spoken + sum(self.pauses) - manifest.target_s) > cfg.tolerance_s:
+        if isinstance(self.voice, Recorded):
+            files = [self.voice.files[s.text] for s in manifest.segments]
+            self.spoken = sum(sf.info(f).duration for f in files)
+            padding = pacing.padding_for(files) if manifest.timing == "natural" else None
+            self.pauses = pacing.plan(manifest, self.profile, self.spoken, padding)
+        else:
+            self.pauses = pauses_for(manifest, self.profile, self.spoken)
+        if (
+            manifest.timing == "target"
+            and abs(self.spoken + sum(self.pauses) - manifest.target_s) > cfg.tolerance_s
+        ):
             self.issues.append(
                 "Estimated timing cannot fit target. Adjust pauses, pace or target_s"
             )
@@ -152,6 +154,7 @@ class Production:
             mode="json",
             exclude={
                 "neighbour_context",
+                "watch_words",
                 "rights",
                 "usd_per_k",
                 "sentence_s",
@@ -159,11 +162,17 @@ class Production:
                 "reflective_s",
             },
         )
+        if not settings["dictionaries"]:
+            del settings["dictionaries"]
+        # Alias edits invalidate only affected prompts and transmitted context.
+        settings["pronunciation"] = {}
         for s, line in zip(self.m.segments, self.lines, strict=True):
             # Preserve existing take keys when no neighbouring text is sent.
             fields = {
                 k: v for k, v in vars(line).items() if v or k not in {"previous_text", "next_text"}
             }
+            if isinstance(self.voice, Recorded):
+                fields["recording"] = self.voice.records[s.id]["sha256"]
             key = digest([self.snapshot["voice"], settings, fields, self.state["takes"].get(s.id)])
             yield s.id, line, key
 
@@ -172,10 +181,18 @@ class Production:
         meta = path.with_suffix(".json")
         return path.is_file() and meta.is_file() and read(meta)["sha256"] == checksum(path)
 
-    def estimate(self) -> dict:
+    def estimate(self, redo=None) -> dict:
+        if redo and (
+            isinstance(self.voice, Recorded) or set(redo) - {s.id for s in self.m.segments}
+        ):
+            raise ValueError(
+                "Select valid segments for synthesis or prepare a replacement recording"
+            )
         missing = {}
-        for _, line, key in self.take_keys():
-            if key not in missing and not self.cached(key):
+        for name, line, key in self.take_keys():
+            if redo and name in redo:
+                missing[name] = self.voice.estimate(line)
+            elif key not in missing and not self.cached(key):
                 missing[key] = self.voice.estimate(line)
         total = sum(missing.values(), Decimal(0))
         return {
@@ -184,12 +201,25 @@ class Production:
             "stage": self.state["stage"],
             "issues": self.issues,
             "speech_s": round(self.spoken, 3),
-            "required_silence_s": round(self.m.target_s - self.spoken, 3),
+            "required_silence_s": round(sum(self.pauses), 3),
+            "estimated_duration_s": round(self.spoken + sum(self.pauses), 3),
+            "purpose": pacing.purpose(self.m),
+            "timing": self.m.timing,
             "pauses_s": self.pauses,
             "uncached": len(missing),
             "estimated_usd": str(total),
             "with_retries_usd": str(total * (1 + self.store.cfg.budget.retries)),
-            "usd_per_minute": str(total * 60 / Decimal(str(self.m.target_s))),
+            "usd_per_minute": str(
+                total
+                * 60
+                / Decimal(
+                    str(
+                        self.m.target_s
+                        if self.m.timing == "target"
+                        else self.spoken + sum(self.pauses)
+                    )
+                )
+            ),
         }
 
     def _generate(self, line: Line, key: str, path: Path):
@@ -225,6 +255,8 @@ class Production:
         self.require("approved for generation", "generated", "quality checked", "human reviewed")
         if self.issues:
             raise ValueError(" / ".join(self.issues))
+        if redo and isinstance(self.voice, Recorded):
+            raise ValueError("Prepare a replacement recording for that segment before rendering")
         if redo:
             if set(redo) - {s.id for s in self.m.segments}:
                 raise ValueError("Unknown segment for regeneration")
@@ -234,18 +266,30 @@ class Production:
             self.store.check(self.job, Decimal(self.state["cap"]), cost)
             if cost:
                 self.voice.preflight()
-        self.transition("approved for generation", build=None, hashes={})
+        before = now()
+        generated = []
+        self.transition(
+            "approved for generation",
+            build=None,
+            hashes={},
+            listener=None,
+            notes=None,
+            approver=None,
+            audited=False,
+        )
         self.cache.mkdir(parents=True, exist_ok=True)
         clips, sources = [], {}
         for name, line, key in self.take_keys():
             path = self.cache / f"{key}.wav"
             if not self.cached(key):
                 self._generate(line, key, path)
+                generated.append(name)
             clips.append(path)
             sources[name] = {"key": key, "sha256": checksum(path)}
         self.transition("generated", sources=sources)
         actual = sum(sf.info(p).duration for p in clips)
-        pauses = pauses_for(self.m, self.profile, actual)
+        padding = pacing.padding_for(clips) if self.m.timing == "natural" else None
+        pauses = pacing.plan(self.m, self.profile, actual, padding)
         build = uuid4().hex
         out = self.dir / build
         out.mkdir()
@@ -253,7 +297,9 @@ class Production:
             clips, pauses, self.layers, self.store.cfg.mastering, out, self.store.root, self.m.title
         )
         report["pauses_s"] = pauses
-        if abs(report["duration_s"] - self.m.target_s) > self.store.cfg.tolerance_s:
+        report["pacing"] = pacing.summary(self.m, report)
+        expected = self.m.target_s if self.m.timing == "target" else actual + sum(pauses)
+        if abs(report["duration_s"] - expected) > self.store.cfg.tolerance_s:
             report["issues"].append("Actual duration outside tolerance")
         if len({s["sha256"] for s in sources.values()}) != len(clips):
             report["issues"].append("Identical narration takes detected")
@@ -264,7 +310,9 @@ class Production:
         ):
             report["issues"].append("Layer changed during render")
         report["passed"] = report["passed"] and not report["issues"]
+        report["technical_passed"] = report["passed"]
         save(out / "quality.json", report)
+        save(out / "production.json", learning.production(self, report, generated, before))
         save(out / "costs.json", self.costs(report["duration_s"]))
         (out / "transcript.txt").write_text(
             "\n\n".join(s.text for s in self.m.segments) + "\n", encoding="utf8"
@@ -289,12 +337,81 @@ class Production:
             raise ValueError("Failed quality gates")
         return out
 
-    def listen(self, by: str, notes: str):
+    def audit(self, evidence):
+        self.require("quality checked", "human reviewed", "approved")
+        out = self.verified()
+        notes, blocked = learning.findings(self)
+        stem = out / "voice.wav"
+        sheet = quality.assess(
+            self.m,
+            self.profile,
+            read(out / "quality.json"),
+            evidence,
+            checksum(out / "mobile.mp3"),
+            out.name,
+            notes,
+            stem if stem.exists() else None,
+        )
+        sheet.update(watch=notes, rejected_segments=blocked, title=self.m.title)
+        save(out / "evidence.json", evidence)
+        save(out / "sheet.json", sheet)
+        (out / "review.html").write_text(player(sheet), encoding="utf8")
+        hashes = {**self.state["hashes"]}
+        hashes.pop("assessment.json", None)
+        for name in ("evidence.json", "sheet.json", "review.html"):
+            hashes[name] = checksum(out / name)
+        self.transition(
+            "quality checked", hashes=hashes, audited=True, listener=None, notes=None, approver=None
+        )
+        return {
+            "summary": sheet["summary"],
+            "review": str(out / "review.html"),
+            "rejected_segments": blocked,
+            "human_review_required": True,
+        }
+
+    def _sheet(self, out):
+        if (
+            not self.state.get("audited")
+            or not {"sheet.json", "evidence.json"} <= self.state["hashes"].keys()
+        ):
+            raise ValueError("Audit the complete mix before recording a listening review")
+        sheet = read(out / "sheet.json")
+        notes, blocked = learning.findings(self)
+        if blocked or sheet["rejected_segments"]:
+            raise ValueError("Replace rejected takes and audit again")
+        if sheet["watch"] != notes:
+            raise ValueError("New voice findings. Audit again")
+        if (
+            sheet["build"] != out.name
+            or sheet["audio_sha256"] != checksum(out / "mobile.mp3")
+            or digest(read(out / "evidence.json")) != sheet["evidence"]
+        ):
+            raise ValueError("Audit does not match this build")
+        return sheet
+
+    def _reviewed(self):
+        out = self.verified()
+        if self.profile.provider != "mock":
+            sheet = self._sheet(out)
+            if "assessment.json" not in self.state["hashes"]:
+                raise ValueError("Missing human assessment")
+            quality.validate_review(read(out / "assessment.json"), sheet, self.state["listener"])
+        return out
+
+    def listen(self, by: str, notes: str, assessment=None):
         self.require("quality checked")
         self.reviewer(by)
         if not notes.strip():
             raise ValueError("Record listening notes")
-        self.verified()
+        out = self.verified()
+        if self.profile.provider != "mock":
+            sheet = self._sheet(out)
+            if not assessment:
+                raise ValueError("A completed human assessment is required")
+            result = quality.validate_review(assessment, sheet, by)
+            save(out / "assessment.json", result)
+            self.state["hashes"]["assessment.json"] = checksum(out / "assessment.json")
         self.transition("human reviewed", by, listener=by, notes=notes)
 
     def approve(self, by: str):
@@ -305,7 +422,7 @@ class Production:
             self.state["listener"],
         }:
             raise ValueError("Requires a separate approver")
-        self.verified()
+        self._reviewed()
         self.transition("approved", by, approver=by)
 
     def export(self, sandbox: bool = False):
@@ -314,7 +431,9 @@ class Production:
             raise ValueError("Published releases cannot change destination")
         if self.profile.provider == "mock" and not sandbox:
             raise ValueError("Mock recordings require --sandbox")
-        out = self.verified()
+        out = self._reviewed()
+        if self.profile.provider == "recorded" and not sandbox and not self.profile.rights.strip():
+            raise ValueError("Document recording rights before publication")
         root = self.store.sandbox if sandbox else self.store.public
         dest = root / self.job
         catalogue = root / "catalogue.json"
@@ -361,6 +480,11 @@ class Production:
             save(stage / "item.json", item)
             dest.parent.mkdir(parents=True, exist_ok=True)
             stage.rename(dest)
+        if not sandbox:
+            save(
+                self.store.internal / "proofs" / f"{digest(item)}.json",
+                {"revision": self.rev, "build": out.name, "hashes": self.state["hashes"]},
+            )
         if item not in data["items"]:
             data["items"].append(item)
             save(catalogue, data)

@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from .workspace import Store, checksum, read, save
+from . import learning, quality
+from .scripts import Manifest
+from .workspace import Store, checksum, digest, read, save
 
 
 class Destination(Protocol):
@@ -49,6 +51,39 @@ class Directory:
         save(self.root / "catalogue.json", catalogue)
 
 
+def _release(store, item, prefix):
+    """Recheck local evidence without API keys or a live provider."""
+    path = store.internal / "proofs" / f"{digest(item)}.json"
+    if not path.is_file():
+        raise ValueError("No private approval receipt for published item")
+    receipt = read(path)
+    folder = store.private / prefix / receipt["revision"]
+    state = read(folder / "state.json")
+    inputs = read(folder / "inputs.json")
+    if (
+        digest(inputs) != receipt["revision"]
+        or state["stage"] != "published"
+        or state["build"] != receipt["build"]
+        or state["hashes"] != receipt["hashes"]
+    ):
+        raise ValueError("Stale publication receipt")
+    out = folder / state["build"]
+    for name in ("evidence.json", "sheet.json", "quality.json", "assessment.json"):
+        if checksum(out / name) != receipt["hashes"][name]:
+            raise ValueError("Published review evidence has changed")
+    sheet = read(out / "sheet.json")
+    notes, rejected = learning.lookup(
+        store, inputs["voice"], Manifest.model_validate(inputs["manifest"]), state
+    )
+    if (
+        rejected
+        or notes != sheet["watch"]
+        or sheet["audio_sha256"] != item["assets"]["mobile.mp3"]["sha256"]
+    ):
+        raise ValueError("Reassess published recording before delivery")
+    quality.validate_review(read(out / "assessment.json"), sheet, state["listener"])
+
+
 def sync(store: Store, destination: Destination) -> None:
     """Only the controlled live file export can feed this publisher."""
     from pydantic import TypeAdapter
@@ -66,6 +101,7 @@ def sync(store: Store, destination: Destination) -> None:
         prefix = f"{slug}/v{version}"
         if set(item["assets"]) != {"mobile.mp3", "transcript.txt"}:
             raise ValueError("Unexpected asset list")
+        _release(store, item, prefix)
         for name, asset in item["assets"].items():
             key = f"{prefix}/{name}"
             source = (store.public / key).resolve()

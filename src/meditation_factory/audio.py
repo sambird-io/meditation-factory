@@ -13,8 +13,23 @@ from typing import Literal, Self
 import numpy as np
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from scipy import ndimage, signal
 
 from . import continuity
+
+
+def tame_bursts(x, rate, band, threshold):
+    """Linked stereo attenuation above the canopy's median high-frequency energy."""
+    h = signal.sosfiltfilt(
+        signal.butter(3, band, fs=rate, btype="highpass", output="sos"), x, axis=0
+    )
+    size = rate // 20
+    frames = h[: len(h) // size * size].reshape(-1, size, x.shape[1])
+    db = 10 * np.log10(np.mean(frames**2, axis=(1, 2)) + 1e-15)
+    reduction = np.clip(db - np.median(db) - threshold, 0, 18)
+    env = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(reduction, 17), 4)
+    gain = np.interp(np.arange(len(x)), np.arange(len(env)) * size + size / 2, 10 ** (-env / 20))
+    return (x + (gain[:, None] - 1) * h).astype("float32")
 
 
 class Layer(BaseModel):
@@ -24,6 +39,7 @@ class Layer(BaseModel):
     license: str | None = None
     level_db: float = Field(default=-24, ge=-60, le=-6)
     duck_db: float = Field(default=6, ge=0, le=24)
+    burst_margin_db: float | None = Field(default=None, ge=2, le=18)
     seed: int = Field(default=1, ge=0)
     crossfade_s: float = Field(default=0.8, ge=0.01, le=10)
 
@@ -57,6 +73,7 @@ class Mastering(BaseModel):
     max_gap_s: float = Field(default=3, gt=0, le=30)
     max_spread_db: float = Field(default=9, gt=0, le=24)
     min_voice_margin_db: float = Field(default=14, ge=6, le=40)
+    soften_plosives: bool = False
     highpass_hz: float = Field(default=55, ge=0, le=150)
 
 
@@ -75,20 +92,47 @@ def _load(path: Path, rate: int, mono: bool = False) -> np.ndarray:
     if mono and np.max(np.abs(data)) >= 0.9999:
         raise ValueError("Clipped narration source")
     if hz != rate:
-        from scipy import signal
-
         divisor = math.gcd(hz, rate)
         data = signal.resample_poly(data, rate // divisor, hz // divisor, axis=0)
     return data[:, 0] if mono else data
 
 
-def _segment(path: Path, cfg: Mastering, index: int, issues: list[str]) -> tuple[np.ndarray, float]:
+def _soften_bursts(x, rate, detected=None):
+    """Only act on brief, low-frequency releases surrounded by quiet, never sustained vowels."""
+    n = rate // 100
+    m = len(x) // n * n
+    frames = x[:m].reshape(-1, n)
+    power = np.mean(frames**2, axis=1)
+    active = power > power.max() * 0.0006
+    edges = np.diff(np.r_[0, active, 0])
+    envelope = np.zeros(len(x))
+    for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True):
+        if not (2 <= b - a <= 16 and a >= 5 and b + 5 < len(active)):
+            continue
+        if active[a - 5 : a].any() or active[b : b + 5].any():
+            continue
+        burst = x[a * n : b * n]
+        energy = abs(np.fft.rfft(burst * np.hanning(len(burst)), n=rate)) ** 2
+        if energy[:170].sum() < 0.68 * energy.sum():
+            continue
+        if detected is not None:
+            detected.append(round(float(a * n / rate), 3))
+        envelope[(a - 2) * n : (b + 2) * n] = signal.windows.tukey((b - a + 4) * n, 4 / (b - a + 4))
+    if not envelope.any():
+        return x
+    filtered = signal.sosfiltfilt(signal.butter(3, 175, "highpass", fs=rate, output="sos"), x)
+    return (x + (filtered * _gain(-5) - x) * envelope).astype("float32")
+
+
+def _segment(
+    path: Path, cfg: Mastering, index: int, issues: list[str], detected=None
+) -> tuple[np.ndarray, float]:
     x = _load(path, cfg.rate, mono=True)
     if cfg.highpass_hz:
-        from scipy import signal
-
         sos = signal.butter(2, cfg.highpass_hz, "highpass", fs=cfg.rate, output="sos")
         x = signal.sosfilt(sos, x).astype("float32")
+    if cfg.soften_plosives and len(x) >= cfg.rate // 4:
+        x = _soften_bursts(x, cfg.rate, detected)
     # Analyse only supplied speech. Authored silences have no upper limit here.
     width = cfg.rate // 25
     if len(x) < width:
@@ -123,8 +167,6 @@ def _texture(layer: Layer, rate: int, root: Path) -> np.ndarray:
     if layer.kind == "file":
         data = _load(layer.asset(root), rate)
     else:
-        from scipy import signal
-
         rain = layer.kind == "rain"
         rng = np.random.default_rng(layer.seed)
         data = rng.standard_normal((rate * 17, 2), dtype="float32")
@@ -136,6 +178,8 @@ def _texture(layer: Layer, rate: int, root: Path) -> np.ndarray:
             data *= (0.72 + 0.28 * np.sin(np.arange(len(data)) * 2 * np.pi / (rate * 8)))[:, None]
     if len(data) < rate // 10:
         raise ValueError("Ambience must be at least 100 ms long")
+    if layer.burst_margin_db is not None:
+        data = tame_bursts(data, rate, 1750, layer.burst_margin_db)
     # Crossfade the wrap, leaving the first complete loop phase-continuous.
     n = min(round(layer.crossfade_s * rate), len(data) // 3)
     theta = np.linspace(0, np.pi / 2, n)[:, None]
@@ -235,12 +279,21 @@ def render(
     cfg = settings
     issues: list[str] = []
     spans, levels, takes = [], [], []
+    acoustic = []
     voice, bed = out / "voice.wav", out / "bed.wav"
     master, mobile = out / "master.wav", out / "mobile.mp3"
     with sf.SoundFile(voice, "w", cfg.rate, 1, subtype="FLOAT") as stem:
         silence = np.zeros(cfg.rate, dtype="float32")
         for i, (clip, pause) in enumerate(zip(clips, pauses, strict=True), start=1):
-            x, level = _segment(clip, cfg, i, issues)
+            positions = []
+            x, level = _segment(clip, cfg, i, issues, positions)
+            for at in positions:
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate + at,
+                        "reason": "Check the softened low burst and consonant release",
+                    }
+                )
             levels.append(level)
             takes.append({**continuity.describe(x, cfg.rate), "level_db": level})
             spans.append((stem.tell(), stem.tell() + len(x)))
@@ -304,6 +357,7 @@ def render(
         "segment_db": levels,
         "speech_bed_db": bed_db,
         "speech_frames": spans,
+        "acoustic_cues": acoustic,
         "takes": takes,
         "transitions": continuity.compare(takes, spans, cfg.rate),
         "rate": cfg.rate,

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' data: file:">
+<title>Listening worksheet</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f6f5ee;color:#183933;font:16px/1.55 system-ui;max-width:900px;padding:25px 5vw 12vh}
+h1,h2{font:normal clamp(26px,4vw,39px) Georgia;margin:12px 0}h2{font-size:25px}
+small{letter-spacing:.09em;text-transform:uppercase;font-weight:650;color:#476e65}
+header{position:sticky;top:0;background:#f6f5ee;border-bottom:1px solid #bbbcb0;padding:8px 0;z-index:2}
+section{padding:22px 0;border-bottom:1px solid #bbbcb0}
+button,input,select,textarea{max-width:100%;padding:8px;font:inherit;color:inherit;border:1px solid #b3c5bc;background:#fff;border-radius:6px}
+button,select{cursor:pointer}button{margin:3px;font-size:15px}button:hover,button:focus-visible{outline:2px solid #186f61}
+.flag{background:#fce4bd;border-color:#ebbe77}.done{background:#cee5d6}.bad{background:#f8c6c3}
+audio,textarea,#name{width:100%}#detail{background:white;padding:10px;border-radius:8px;font-size:15px;max-height:37vh;overflow:auto}
+label{display:block;margin:12px 0}select{float:right;padding:3px 12px}
+#save,#yes{background:#164b42;color:white}#count{font-size:14px}p{margin:12px 0}#issues{color:#942c29}
+</style>
+<small>Private audition · Human review required</small>
+<h1 id="title"></h1>
+<p id="summary"></p>
+<p id="issues"></p>
+<p>Listen through once without stopping. Then replay each word in its sentence. Check vowels, stress, endings, breath, warmth, changes of voice and any distraction. Amber needs a written reason. The recognition scores only estimate the wording.</p>
+<header>
+<audio id="audio" src="mobile.mp3" controls preload="metadata"></audio>
+<div id="count" role="status"></div>
+<div id="detail" hidden>
+<div id="finding"></div>
+<input id="reason" style="width:100%" placeholder="Listening evidence or correction needed" aria-label="Listening evidence">
+<button id="replay">Replay context</button><button id="yes">Heard as scripted</button><button id="no">Needs correction</button><button id="next">Next unchecked</button>
+</div>
+</header>
+<div id="passages"></div>
+<section>
+<h2>Whole session</h2>
+<p>Score each dimension from 1 (breaks immersion) to 5 (exceptional). A 3 needs work. A 4 should feel natural enough to return to tomorrow.</p>
+<div id="scores"></div>
+<label><input type="checkbox" id="whole"> I listened to the entire assembled recording.</label>
+<label><input type="checkbox" id="context"> I checked every word against the script in context.</label>
+<label>Outstanding problems, one per line<textarea id="notes"></textarea></label>
+<label>Reviewer<input id="name" autocomplete="off"></label>
+<button id="save">Download assessment</button>
+<p>Decisions stay on this device. Download to keep a copy. Only a complete assessment can progress to approval. Report rejected takes to the producer for replacement.</p>
+</section>
+<script>
+"use strict";
+const {sheet:s,key,dimensions}=__PAYLOAD__;
+const el=id=>document.getElementById(id);
+const add=(parent,tag,text)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
+const a=el("audio"),all=[...s.words,...s.cues],buttons={},scores={};
+const result={sheet:key,decisions:{},reasons:{}};
+let current=null;
+el("title").textContent=s.title+" · "+s.narration;
+el("summary").textContent=s.words.length+" words · "+s.summary.flagged_words+" flagged words · "+s.cues.length+" other checks · "+s.language;
+if(s.rejected_segments.length)el("issues").textContent="Blocked. Replace "+s.rejected_segments.join(", ")+" and review the new mix.";
+function count(){
+ el("count").textContent=Object.keys(result.decisions).length+" of "+all.length+" checked · "+Object.values(result.decisions).filter(x=>x==="needs correction").length+" corrections";
+}
+function play(row){a.currentTime=Math.max(0,row.at_s-3.5);a.play().catch(()=>{el("issues").textContent="Keep mobile.mp3 beside this file and press Play."})}
+function select(row){
+ current=row;
+ el("detail").hidden=false;
+ el("finding").textContent=row.id+" · "+row.at_s.toFixed(2)+" s · "+(row.word?
+ row.word+" — recognised “"+(row.heard||"—")+"” "+(row.confidence==null?"":Math.round(row.confidence*100)+"%")+" "+row.flags.join(" / "):row.reason);
+ el("reason").value=result.reasons[row.id]||"";
+ el("yes").textContent=row.word?"Heard as scripted":"Acceptable";
+ play(row)
+}
+function mark(ok){
+ const r=current,why=el("reason").value.trim();
+ if((!ok||!r.word||r.flags.length)&&!why){el("reason").focus();el("reason").placeholder="Explain what you heard here first";return}
+ if(why)result.reasons[r.id]=why;else delete result.reasons[r.id];
+ result.decisions[r.id]=ok?(r.word?"heard as scripted":"acceptable"):"needs correction";
+ buttons[r.id].className=ok?"done":"bad";
+ buttons[r.id].textContent=(ok?"✓ ":"× ")+(r.word||r.id);count()
+}
+function make(parent,row){
+ const b=buttons[row.id]=add(parent,"button",row.word||row.id);
+ b.title=row.reason||row.flags.join(" · ");b.onclick=()=>select(row);
+ if(row.reason||row.flags.length)b.className="flag"
+}
+for(const [id,text] of Object.entries(s.script)){
+ const section=add(el("passages"),"section","");
+ add(section,"small",id);add(section,"p",text);
+ for(const w of s.words)if(w.segment===id)make(section,w)
+}
+if(s.cues.length)add(el("passages"),"h2","Additional listening checks");
+for(const row of s.cues){
+ const p=add(el("passages"),"p","");make(p,row);add(p,"span"," "+row.at_s.toFixed(2)+" s · "+row.reason)
+}
+for(const dim of dimensions){
+ const label=add(el("scores"),"label",dim),box=scores[dim]=add(label,"select","");
+ for(const value of ["—",1,2,3,4,5])add(box,"option",value)
+}
+el("reason").oninput=()=>{
+ if(!current)return;
+ delete result.decisions[current.id];delete result.reasons[current.id];
+ buttons[current.id].className="flag";buttons[current.id].textContent=current.word||current.id;count()
+};
+el("yes").onclick=()=>mark(true);el("no").onclick=()=>mark(false);
+el("next").onclick=()=>{const row=all.find(r=>!result.decisions[r.id]);if(row){buttons[row.id].scrollIntoView({block:"center"});select(row)}};
+el("replay").onclick=()=>play(current);
+el("save").onclick=()=>{
+ const data={...result,reviewed_by:el("name").value.trim(),whole_session:el("whole").checked,heard_in_context:el("context").checked,
+ scores:Object.fromEntries(dimensions.map(d=>[d,scores[d].selectedIndex])),
+ unresolved:el("notes").value.split("\n").map(x=>x.trim()).filter(Boolean)};
+ const link=document.createElement("a");link.download="assessment-"+key.slice(0,10)+".json";
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+};
+count();
+</script>
+</html>

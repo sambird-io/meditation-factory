@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
+from . import audio, learning, pacing, recordings
 from .engine import Production
 from .scripts import Manifest, Slug, draft
 from .workspace import Store, Workspace, read, save
@@ -35,7 +36,13 @@ def parser():
     new.add_argument("brief")
     new.add_argument("--script", type=Path)
     new.add_argument("--seconds", type=float)
+    new.add_argument("--timing", choices=["target", "natural"])
+    new.add_argument("--purpose", choices=sorted(pacing.PRESETS))
     for action, help_text in {
+        "prepare": "Import an existing, authorised continuous mono performance",
+        "audit": "Align the complete delivery file and prepare a listening worksheet",
+        "watch": "Record a voice-specific finding and optionally reject a take",
+        "history": "Compare build costs, retakes and quality across revisions",
         "show": "Read the script, directions and current stage",
         "estimate": "Dry run with cache, budget and timing estimates",
         "review": "Confirm editorial review of this revision",
@@ -53,7 +60,7 @@ def parser():
         cmd.add_argument(
             "ids", nargs="+" if action in {"estimate", "render", "authorize", "review"} else 1
         )
-        if action in {"review", "listen", "approve"}:
+        if action in {"review", "listen", "approve", "watch"}:
             cmd.add_argument("--by", required=True)
         if action == "authorize":
             cmd.add_argument(
@@ -61,9 +68,22 @@ def parser():
                 required=True,
                 help="Cumulative limit for EACH id/version including retries",
             )
-        if action == "render":
+        if action in {"render", "estimate"}:
             cmd.add_argument("--redo", action="append", metavar="SEGMENT")
+        if action == "prepare":
+            cmd.add_argument("--source", type=Path, required=True)
+            cmd.add_argument("--windows", type=Path)
+            cmd.add_argument("--segment")
+        if action == "watch":
+            cmd.add_argument("--word", required=True)
+            cmd.add_argument("--notes", required=True)
+            cmd.add_argument("--reject-segment")
+        if action == "audit":
+            inputs = cmd.add_mutually_exclusive_group(required=True)
+            inputs.add_argument("--evidence", type=Path)
+            inputs.add_argument("--model", type=Path)
         if action == "listen":
+            cmd.add_argument("--assessment", type=Path)
             cmd.add_argument("--notes", required=True)
         if action == "publish":
             cmd.add_argument("--sandbox", action="store_true")
@@ -81,7 +101,7 @@ def run_item(p: Production, args):
         case "show":
             return {"stage": p.state["stage"], "manifest": p.m.model_dump()}
         case "estimate":
-            return p.estimate()
+            return p.estimate(args.redo)
         case "review":
             p.review(args.by)
         case "authorize":
@@ -103,8 +123,23 @@ def run_item(p: Production, args):
             if not p.state.get("build"):
                 raise ValueError("Render first")
             return read(p.dir / p.state["build"] / "quality.json")
+        case "watch":
+            return learning.record(p, args.word, args.notes, args.by, args.reject_segment)
+        case "audit":
+            if args.evidence:
+                return p.audit(read(args.evidence))
+            from .transcribe import transcribe
+
+            p.require("quality checked", "human reviewed", "approved")
+            try:
+                evidence = transcribe(
+                    p.verified() / "mobile.mp3", args.model, p.m.language, audio._binary()
+                )
+            except ImportError as exc:
+                raise ValueError("Install the asr extra or supply --evidence") from exc
+            return p.audit(evidence)
         case "listen":
-            p.listen(args.by, args.notes)
+            p.listen(args.by, args.notes, read(args.assessment) if args.assessment else None)
         case "approve":
             p.approve(args.by)
         case "publish":
@@ -141,6 +176,10 @@ def run(args):
         if args.action == "new":
             text = args.script.read_text(encoding="utf8") if args.script else None
             m = draft(args.slug, args.brief, store.cfg.editorial, text=text, target_s=args.seconds)
+            if args.timing:
+                m.timing = args.timing
+            if args.purpose:
+                m.purpose = args.purpose
             path = root / f"{m.id}.json"
             if path.exists():
                 raise ValueError("File exists. Choose a new id")
@@ -155,7 +194,14 @@ def run(args):
             m = Manifest.model_validate_json((root / f"{name}.json").read_bytes())
             if m.id != name:
                 raise ValueError("Manifest id must match filename")
-            result = run_item(Production(store, m), args)
+            if args.action == "prepare":
+                result = recordings.prepare(
+                    store, m, args.source, read(args.windows) if args.windows else [], args.segment
+                )
+            elif args.action == "history":
+                result = {"builds": list(learning.history(store, slug))}
+            else:
+                result = run_item(Production(store, m), args)
             emit({"job": slug, **result})
             failed |= result.get("passed") is False or bool(result.get("issues"))
         return int(failed)
@@ -168,7 +214,7 @@ def main(argv=None):
         message = str(exc.errors(include_input=False, include_url=False, include_context=False))
     except BlockingIOError:
         message = "Workspace is busy"
-    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, InvalidOperation) as exc:
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, InvalidOperation) as exc:
         message = str(exc) or type(exc).__name__
     print(json.dumps({"error": message}), file=sys.stderr)
     return 2

@@ -7,12 +7,12 @@ from typing import ClassVar
 import pytest
 from pydantic import ValidationError
 
-from meditation_factory import voices
+from meditation_factory import learning, quality, voices
 from meditation_factory.cli import main
 from meditation_factory.engine import Production
 from meditation_factory.scripts import draft
 from meditation_factory.voices import Mock, TransientError
-from meditation_factory.workspace import Store, Workspace, checksum, read, save
+from meditation_factory.workspace import Store, Workspace, checksum, digest, read, save
 
 
 def test_cli_end_to_end(tmp_path):
@@ -176,10 +176,41 @@ def test_budget_stops_retry(job):
     assert len(Metered.calls) == 2
 
 
+def evidence(p):
+    return {
+        "audio_sha256": p.state["hashes"]["mobile.mp3"],
+        "recogniser": "fixture",
+        "words": [
+            {"text": t, "confidence": 0.99, "start": i, "end": i + 0.3}
+            for i, t in enumerate(["Rest", "here", "notice", "one", "sound"])
+        ],
+    }
+
+
+def fixture_review(p):
+    """Only the non-speech test double may use this simulated decision."""
+    assert isinstance(p.voice, Metered)
+    p.audit(evidence(p))
+    sheet = read(p.dir / p.state["build"] / "sheet.json")
+    return {
+        "reviewed_by": "one",
+        "sheet": digest(sheet),
+        "whole_session": True,
+        "heard_in_context": True,
+        "unresolved": [],
+        "scores": dict.fromkeys(quality.DIMENSIONS, 4),
+        "decisions": {
+            **{w["id"]: "heard as scripted" for w in sheet["words"]},
+            **{c["id"]: "acceptable" for c in sheet["cues"]},
+        },
+        "reasons": {v["id"]: "Fixture only" for v in sheet["words"] + sheet["cues"]},
+    }
+
+
 def test_separation_tamper_and_revision(job):
     p = authorize(job())
     p.produce()
-    p.listen("one", "Practice review")
+    p.listen("one", "Practice review", fixture_review(p))
     with pytest.raises(ValueError, match="separate"):
         p.approve("one")
     p.approve("two")
@@ -206,7 +237,7 @@ def test_versions(job):
     for version in [1, 2]:
         p = authorize(job(version=version))
         p.produce()
-        p.listen("one", "Review")
+        p.listen("one", "Review", fixture_review(p))
         p.approve("two")
         path = Path(p.export())
         p.export()
@@ -272,6 +303,11 @@ def test_eleven_contract(tmp_path, monkeypatch):
     assert v.estimate(line) == Decimal("0.00112")
     v.speak(line, wav)
     assert requests[-1]["previous_text"] == "One." and requests[-1]["next_text"] == "Next."
+    d = {"pronunciation_dictionary_id": "fixture", "version_id": "rev1"}
+    v = voices.ElevenLabs(voices.Profile(provider="elevenlabs", rights="test", dictionaries=[d]))
+    v.speak(line, wav)
+    assert requests[-1]["pronunciation_dictionary_locators"] == [d]
+    assert requests[-1]["voice_settings"]["speed"] == 1.0
     Transport.status = 429
     with pytest.raises(TransientError):
         v.speak(line, wav)
@@ -282,7 +318,7 @@ def test_delivery_only_after_complete_verification(job, tmp_path):
 
     p = authorize(job())
     p.produce()
-    p.listen("one", "Testing")
+    p.listen("one", "Testing", fixture_review(p))
     p.approve("two")
     p.export()
     dest = Directory(tmp_path / "delivery")
@@ -321,3 +357,148 @@ def test_no_reservation_when_provider_not_configured(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="API_KEY"):
         p.produce()
     assert p.costs()["attempts"] == 0
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "unchecked",
+        "missing score",
+        "low warmth",
+        "unresolved",
+        "empty reason",
+        "no context",
+        "incomplete listen",
+        "wrong listener",
+        "correction",
+        "wrong sheet",
+    ],
+)
+def test_review_fails_closed(job, fault):
+    p = authorize(job())
+    p.produce()
+    result = fixture_review(p)
+    match fault:
+        case "unchecked":
+            del result["decisions"]["w3"]
+        case "missing score":
+            del result["scores"]["immersion"]
+        case "low warmth":
+            result["scores"]["warmth and reassurance"] = 3
+        case "unresolved":
+            result["unresolved"] = ["questionable ending"]
+        case "empty reason":
+            result["reasons"]["c1"] = "  "
+        case "no context":
+            result["heard_in_context"] = False
+        case "incomplete listen":
+            result["whole_session"] = False
+        case "wrong listener":
+            result["reviewed_by"] = "other"
+        case "correction":
+            result["decisions"]["w1"] = "needs correction"
+        case "wrong sheet":
+            result["sheet"] = "another"
+    with pytest.raises(ValueError):
+        p.listen("one", "test", result)
+    assert p.state["stage"] == "quality checked"
+    with pytest.raises(ValueError):
+        p.approve("two")
+
+
+def test_recheck_entire_mix_after_single_retake(job):
+    p = authorize(job())
+    p.produce()
+    with pytest.raises(ValueError, match="Audit"):
+        p.listen("one", "a note alone")
+    old = fixture_review(p)
+    with pytest.raises(ValueError, match="assessment"):
+        p.listen("one", "a note alone")
+    p.listen("one", "fixture", old)
+    p.produce(["s01"])
+    assert len(Metered.calls) == 3
+    assert p.state["listener"] is None
+    with pytest.raises(ValueError, match="Audit"):
+        p.listen("one", "test", old)
+    current = fixture_review(p)
+    with pytest.raises(ValueError, match="Wrong recording"):
+        p.listen("one", "test", old)
+    p.listen("one", "test", current)
+    history = list(learning.history(p.store, p.m.id))
+    assert [h["reserved_usd"] for h in history] == ["0.20", "0.10"]
+    assert history[-1]["generated_or_imported"] == ["s01"]
+    assert history[-1]["reported_usd"] is None
+    assert history[-1]["listener_scores"]["naturalness"] == 4
+
+
+def test_rejected_audio_cannot_be_recycled(job):
+    p = authorize(job())
+    p.produce()
+    p.listen("one", "fixture", fixture_review(p))
+    p.approve("two")
+    learning.record(p, "Rest", "Check stress in context", "one", "s01")
+    with pytest.raises(ValueError, match="Replace rejected"):
+        p.export()
+    p.audit(evidence(p))
+    p.produce(["s01"])
+    # This provider is deterministic. New keys cannot launder the same audio.
+    with pytest.raises(ValueError, match="Replace rejected"):
+        p.listen("one", "fixture", fixture_review(p))
+    second = authorize(job(id="other"))
+    second.produce()
+    assert second.audit(evidence(second))["rejected_segments"] == ["s01"]
+
+
+def test_matching_voice_feedback_invalidates_approval(job):
+    p = authorize(job())
+    p.produce()
+    p.listen("one", "test", fixture_review(p))
+    learning.record(p, "sound", "Check for a breath", "one")
+    with pytest.raises(ValueError, match="New voice"):
+        p.approve("two")
+    p.audit(evidence(p))
+    assert (
+        "Check for a breath" in read(p.dir / p.state["build"] / "sheet.json")["words"][-1]["flags"]
+    )
+    with pytest.raises(ValueError, match="original script"):
+        learning.record(p, "typo", "x", "one")
+
+
+@pytest.mark.parametrize("file", ["assessment.json", "evidence.json", "sheet.json", "review.html"])
+def test_integrity_of_listening_material(job, file):
+    p = authorize(job())
+    p.produce()
+    p.listen("one", "test", fixture_review(p))
+    p.approve("two")
+    (p.dir / p.state["build"] / file).write_text("{}")
+    with pytest.raises(ValueError, match="Checksum"):
+        p.export()
+
+
+def test_voice_alias_invalidation_is_local(job):
+    p = authorize(job())
+    p.produce()
+    edited = job()
+    edited.store.cfg.voices["default"].pronunciation = {"here": "near"}
+    alt = Production(edited.store, edited.m, providers={"metered": Metered})
+    assert alt.estimate()["uncached"] == 1
+    edited.store.cfg.voices["default"].pronunciation = {"unrelated": "other"}
+    alt = Production(edited.store, edited.m, providers={"metered": Metered})
+    assert not alt.estimate()["uncached"]
+
+
+def test_preflight_retake_and_new_concern_before_sync(job, tmp_path):
+    from meditation_factory.delivery import Directory, sync
+
+    p = authorize(job())
+    p.produce()
+    assert p.estimate(["s02"])["estimated_usd"] == "0.10"
+    assert len(Metered.calls) == 2
+    p.listen("one", "fixture", fixture_review(p))
+    p.approve("two")
+    p.export()
+    learning.record(p, "Rest", "Check vowels", "one")
+    target = Directory(tmp_path / "delivery")
+    with pytest.raises(ValueError, match="Reassess"):
+        sync(p.store, target)
+    assert not target.root.exists()

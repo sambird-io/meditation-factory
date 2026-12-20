@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from typing import Annotated, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import (
     BaseModel,
@@ -46,6 +46,8 @@ class Manifest(EditorialModel):
     audience: Line
     objective: Line
     target_s: float = Field(gt=0)
+    timing: Literal["target", "natural"] = "target"
+    purpose: Literal["morning", "grounding", "reflective", "breathing", "sleep"] | None = None
     category: Line
     language: Language
     tags: list[Line] = []
@@ -230,7 +232,7 @@ _EXTRA = [
 _CLOSE = "When you're ready, take in your surroundings again. Choose one small movement to carry you into what comes next."
 
 
-def _duration(brief: str) -> float:
+def _duration(brief: str) -> float | None:
     numbers = dict(
         zip(
             [
@@ -266,7 +268,7 @@ def _duration(brief: str) -> float:
     brief = brief.replace("-", " ")
     match = re.search(rf"\b(\d+(?:\.\d+)?|{'|'.join(numbers)})[ -]?(?:minutes?|mins?|m)\b", brief)
     if not match:
-        return 180.0
+        return None
     value = match.group(1)
     return 60 * float(numbers.get(value, value))
 
@@ -281,7 +283,8 @@ def draft(
 ) -> Manifest:
     """Import paragraphs or prepare an editable local first pass."""
     request = brief.casefold()
-    duration = _duration(request) if target_s is None else target_s
+    requested = _duration(request) if target_s is None else target_s
+    duration = 180.0 if requested is None else requested
     if text is not None:
         if not text.strip():
             raise ValueError("script is empty")
@@ -312,6 +315,7 @@ def draft(
         audience=audience,
         language=policy.language,
         target_s=duration,
+        timing="natural" if requested is None else "target",
         prompt_version=policy.prompt_version if text is None else "import",
         narration=policy.narration,
         ambience=next(

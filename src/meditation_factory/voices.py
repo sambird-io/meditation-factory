@@ -20,6 +20,12 @@ Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=8)]
 Unit = Annotated[float, Field(ge=0, le=1)]
 
 
+class Dictionary(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    pronunciation_dictionary_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    version_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+
+
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     provider: str = "mock"
@@ -30,12 +36,14 @@ class Profile(BaseModel):
     rights: str = ""
     usd_per_k: Money = Decimal("0.08")
     wpm: int = Field(default=105, ge=40, le=240)
-    speed: float = Field(default=0.9, ge=0.7, le=1.2)
+    speed: float = Field(default=1.0, ge=0.7, le=1.2)
     stability: Unit = 0.6
     similarity: Unit = 0.75
     style: Unit = 0
     neighbour_context: bool = False
     pronunciation: dict[str, str] = {}
+    dictionaries: list[Dictionary] = Field(default_factory=list, max_length=3)
+    watch_words: dict[str, str] = {}
     sentence_s: float = Field(default=1, ge=0, le=30)
     paragraph_s: float = Field(default=2, ge=0, le=60)
     reflective_s: float = Field(default=5, gt=0, le=120)
@@ -44,13 +52,21 @@ class Profile(BaseModel):
     intonation: str = "Let each invitation settle"
 
     def spoken(self, text: str) -> str:
-        for word, substitute in self.pronunciation.items():
-            if not word.strip() or not substitute.strip():
-                raise ValueError("Pronunciation entries cannot be blank")
-            text = re.sub(
-                r"(?<!\w)" + re.escape(word) + r"(?!\w)", lambda _, value=substitute: value, text
-            )
-        return text
+        if not self.pronunciation:
+            return text
+        aliases = {word.casefold(): sub for word, sub in self.pronunciation.items()}
+        if len(aliases) != len(self.pronunciation) or any(
+            not w.strip() or not sub.strip() for w, sub in aliases.items()
+        ):
+            raise ValueError("Use nonblank, distinct pronunciation entries")
+        # Longest phrase wins. Never run another rule against an inserted alias.
+        terms = "|".join(re.escape(w) for w in sorted(aliases, key=len, reverse=True))
+        return re.sub(
+            r"(?<!\w)(?:" + terms + r")(?!\w)",
+            lambda m: aliases.get(m[0].casefold(), m[0]),
+            text,
+            flags=re.IGNORECASE,
+        )
 
 
 @dataclass(frozen=True)
@@ -147,6 +163,8 @@ class ElevenLabs:
                 "style": p.style,
             },
         }
+        if p.dictionaries:
+            body["pronunciation_dictionary_locators"] = [d.model_dump() for d in p.dictionaries]
         if line.previous_text:
             body["previous_text"] = line.previous_text
         if line.next_text:

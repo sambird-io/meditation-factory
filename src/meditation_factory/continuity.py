@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 
-def _pitch(frames: np.ndarray, rate: int) -> float | None:
+def estimate_pitch(frames: np.ndarray, rate: int) -> float | None:
     # Estimate periodicity only on strong frames. Bound FFT work for long takes.
     frames = frames - frames.mean(axis=1, keepdims=True)
     power = np.abs(np.fft.rfft(frames, n=2 * frames.shape[1])) ** 2
@@ -42,7 +42,7 @@ def describe(x: np.ndarray, rate: int) -> dict:
     # 25 Hz bins. Compare upper speech energy to total energy below 4 kHz.
     share = energy[:, 56:160].sum() / max(1e-16, energy[:, :160].sum())
     return {
-        "pitch_hz": _pitch(sample, rate),
+        "pitch_hz": estimate_pitch(sample, rate),
         "presence_db": round(10 * math.log10(max(1e-12, share)), 2),
         "lead_s": float(active[0] / 25),
         "tail_s": float(len(x) / rate - (active[-1] + 1) / 25),

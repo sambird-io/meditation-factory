@@ -70,6 +70,15 @@ def test_invalid_pause(fields):
 
 def test_weights_reflow_without_changing_authored_gaps():
     m = example()
+    assert m.timing == "natural"
+    assert pauses_for(m, Profile(), 80.0) == pytest.approx([3, 4.6, 6.9, 4, 5.5, 7.6, 4.8, 4.5])
+    # Recreate the original fixed-duration arrangement.
+    m.timing = "target"
+    for i, seconds in [(0, 4), (3, 6), (7, 5)]:
+        m.segments[i].pause_weight = None
+        m.segments[i].pause_s = seconds
+    m.segments[1].pause_weight = 3
+    m.segments[5].pause_weight = 6
     for speech in [80.0, 100.0, 200.0]:
         pauses = pauses_for(m, Profile(), speech)
         assert [pauses[i] for i in (0, 3, 7)] == [4, 6, 5]
@@ -117,6 +126,8 @@ def test_no_context_preserves_existing_cache_key(tmp_path):
         mode="json",
         exclude={
             "neighbour_context",
+            "watch_words",
+            "dictionaries",
             "rights",
             "usd_per_k",
             "sentence_s",
