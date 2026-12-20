@@ -12,8 +12,8 @@ import soundfile as sf
 from .workspace import checksum, digest, read, save
 
 
-def split_take(source: Path, windows: list, folder: Path) -> list[Path]:
-    """Split only inside editor-selected quiet intervals. Preserve all frame positions."""
+def split_take(source: Path, windows: list, folder: Path, *, holds=None) -> list[Path]:
+    """Use original source times for all cuts and optional pauses within passages."""
     x, r = sf.read(source, dtype="float32")
     if x.ndim != 1 or r < 16000 or not len(x) or not np.isfinite(x).all() or abs(x).max() >= 0.9999:
         raise ValueError("Supply unclipped, finite mono narration at 16 kHz or above")
@@ -26,14 +26,27 @@ def split_take(source: Path, windows: list, folder: Path) -> list[Path]:
     cuts = [0]
     edge = 0.0
     pad = round(0.04 * r)
-    for pair in windows:
-        if (
-            not isinstance(pair, list)
-            or len(pair) != 2
-            or not all(type(n) in (float, int) for n in pair)
-        ):
-            raise ValueError("Use [start, end] in seconds for every cut")
-        a, b = pair
+    edits = []
+    for rows, size in [(windows, 2), ([] if holds is None else holds, 3)]:
+        if not isinstance(rows, list):
+            raise ValueError("Supply a list of intervals")  # noqa: TRY004 - CLI input error
+        previous = 0
+        for row in rows:
+            if (
+                not isinstance(row, list)
+                or len(row) != size
+                or not all(type(n) is int or (type(n) is float and np.isfinite(n)) for n in row)
+            ):
+                raise ValueError(
+                    "Use [start, end] for cuts and [start, end, extra seconds] for holds"
+                )
+            a, b = row[:2]
+            if a < previous or (size == 3 and not 0.05 <= row[2] <= 1.5):
+                raise ValueError("Invalid window order or extra pause outside 0.05 to 1.5 seconds")
+            previous = b
+            edits.append((a, b, row[2] if size == 3 else 0))
+    inserts = []
+    for a, b, extra in sorted(edits):
         if not edge <= a < b <= len(x) / r or b - a < 0.2:
             raise ValueError("Invalid or overlapping cut windows")
         edge = b
@@ -42,27 +55,43 @@ def split_take(source: Path, windows: list, folder: Path) -> list[Path]:
         if levels.min() > 10**-5.4:
             raise ValueError("No quiet 80 ms cut. Widen a real pause or re-record")
         cut = int(points[levels.argmin()])
+        if abs(x[cut - pad : cut + pad]).max() > 0.01:
+            raise ValueError("Transient in quiet cut window. Select a cleaner pause")
         fade = round(0.02 * r)
         ramp = np.sin(np.linspace(0, np.pi / 2, fade)) ** 2
         x[cut - fade : cut] *= ramp[::-1]
         x[cut : cut + fade] *= ramp
-        cuts.append(cut)
+        if extra:
+            inserts.append((cut, round(extra * r)))
+        else:
+            cuts.append(cut)
     cuts.append(len(x))
     paths = []
     for i, (a, b) in enumerate(pairwise(cuts)):
         if (b - a) < 0.1 * r or not np.any(abs(x[a:b]) > 0.001):
             raise ValueError("Empty narration segment")
         path = folder / f"{i}.wav"
-        sf.write(path, x[a:b], r, subtype="PCM_24")
+        pieces = []
+        previous = a
+        for cut, count in inserts:
+            if a < cut < b:
+                if not np.any(abs(x[previous:cut]) > 0.001) or not np.any(abs(x[cut:b]) > 0.001):
+                    raise ValueError("Place extra pauses inside a spoken passage")
+                pieces.extend((x[previous:cut], np.zeros(count, dtype=x.dtype)))
+                previous = cut
+        pieces.append(x[previous:b])
+        sf.write(path, np.concatenate(pieces), r, subtype="PCM_24")
         paths.append(path)
     return paths
 
 
-def prepare(store, m, source, windows, selected=None):
+def prepare(store, m, source, windows, selected=None, *, lead_in_s=0.0, holds=None):
     """Persist versioned, private, single-take PCM inputs or replace a single passage."""
     if store.cfg.voices[m.narration].provider != "recorded":
         raise ValueError("Choose a recorded narration profile")
     names = [s.id for s in m.segments]
+    if not 0 <= lead_in_s <= 2 or (lead_in_s and selected and selected != names[0]):
+        raise ValueError("Use a lead-in of 0 to 2 seconds on the first passage only")
     if selected and selected not in names:
         raise ValueError("Unknown segment")
     segments = [s for s in m.segments if not selected or s.id == selected]
@@ -74,7 +103,12 @@ def prepare(store, m, source, windows, selected=None):
     current = read(index) if selected and index.exists() else {}
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         sha = checksum(source)
-        files = split_take(source, windows, Path(tmp))
+        files = split_take(source, windows, Path(tmp), holds=holds)
+        if lead_in_s:
+            first, rate = sf.read(files[0])
+            sf.write(
+                files[0], np.r_[np.zeros(round(rate * lead_in_s)), first], rate, subtype="PCM_24"
+            )
         if checksum(source) != sha:
             raise ValueError("Source changed during preparation")
         for s, path in zip(segments, files, strict=True):
@@ -85,6 +119,8 @@ def prepare(store, m, source, windows, selected=None):
                 "source": sha,
                 "text": digest(s.text),
                 "windows": windows,
+                "holds": holds or [],
+                "lead_in_s": lead_in_s if s.id == names[0] else 0.0,
             }
     save(index, current)
     return {"prepared": [s.id for s in segments], "source_sha256": sha}

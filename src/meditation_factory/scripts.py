@@ -30,11 +30,12 @@ class Segment(EditorialModel):
     direction: Line = "Conversational, leaving room for the listener."
     pause_s: float | None = Field(default=None, ge=0)
     pause_weight: float | None = Field(default=None, gt=0, le=120)
+    pause_for: Literal["link", "cue", "practice", "listen", "finish"] | None = None
 
     @model_validator(mode="after")
     def pause_mode(self) -> Self:
-        if self.pause_weight is not None and self.pause_s is not None:
-            raise ValueError("Choose either pause_s or pause_weight")
+        if sum(v is not None for v in (self.pause_weight, self.pause_s, self.pause_for)) > 1:
+            raise ValueError("Choose one of pause_s, pause_weight or pause_for")
         return self
 
 
@@ -75,6 +76,8 @@ class Manifest(EditorialModel):
 
     @model_validator(mode="after")
     def distinct_ids(self) -> Self:
+        if self.timing != "natural" and any(s.pause_for for s in self.segments):
+            raise ValueError("Use natural timing with pause_for")
         if len({s.id for s in self.segments}) != len(self.segments):
             raise ValueError("segment ids must be unique within a script")
         return self

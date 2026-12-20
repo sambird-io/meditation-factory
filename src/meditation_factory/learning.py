@@ -101,15 +101,24 @@ def history(store, slug):
 def production(p, report, generated, before):
     totals = p.costs(report["duration_s"])
     new = [r for r in totals["usage"] if r["time"] >= before]
+    settings = p.snapshot.get("reported_settings", p.profile.model_dump())
     return {
         "time": now(),
         "job": p.job,
         "voice": p.snapshot["voice"],
         "profile": p.m.narration,
         "provider": p.profile.provider,
-        "model": p.profile.model,
-        "speed": p.profile.speed,
-        "stability": p.profile.stability,
+        "model": settings.get("model"),
+        "speed": settings.get("speed"),
+        "stability": settings.get("stability"),
+        "clicks_softened": sum(
+            bool(event["attenuation_db"])
+            for take in report.get("takes", [])
+            for event in take.get("source", {}).get("impulses", [])
+        ),
+        "loudest_rest_floor_dbfs": max(
+            (rest["mobile"]["floor_dbfs"] for rest in report.get("rests", [])), default=None
+        ),
         "generated_or_imported": generated,
         "takes": {
             s.id: {"script": digest(s.text), "sha256": p.state["sources"][s.id]["sha256"]}

@@ -70,6 +70,15 @@ class Production:
             for i, s in enumerate(manifest.segments)
         ]
         self.issues = [issue for check in checks for issue in check(manifest, cfg.editorial)]
+        for layer in self.layers:
+            if layer.placements:
+                duration = sf.info(layer.asset(store.root)).duration
+                for item in layer.placements:
+                    if (
+                        item.after_segment > len(self.lines)
+                        or item.start_s + item.duration_s > duration
+                    ):
+                        self.issues.append("Ambience placement outside source or script")
         if self.profile.provider == "recorded" and (
             self.profile.pronunciation or self.profile.dictionaries
         ):
@@ -93,10 +102,13 @@ class Production:
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.2.0",
+            "engine": "0.3.0",
         }
         if isinstance(self.voice, Recorded):
             self.snapshot["recordings"] = self.voice.records
+            self.snapshot["reported_settings"] = self.profile.model_dump(
+                mode="json", include={"model", "speed", "stability"}, exclude_unset=True
+            )
         self.rev = digest(self.snapshot)
         self.dir = self.base / self.rev
         self.file = self.dir / "state.json"
@@ -250,6 +262,57 @@ class Production:
                 time.sleep(2**attempt)
             finally:
                 tmp.unlink(missing_ok=True)
+
+    def sample(self, first: str, last: str, *, dry=False):
+        """Local mix study. Never request speech, write a build or change review state."""
+        if self.profile.provider != "recorded":
+            raise ValueError("Sample requires prepared recordings")
+        if self.issues:
+            raise ValueError(" / ".join(self.issues))
+        ids = [s.id for s in self.m.segments]
+        if first not in ids or last not in ids or ids.index(first) > ids.index(last):
+            raise ValueError("Select consecutive passages in script order")
+        a, b = ids.index(first), ids.index(last) + 1
+        clips = [self.voice.files[s.text] for s in self.m.segments[a:b]]
+        if any(checksum(path) != path.stem for path in clips):
+            raise ValueError("Prepared recording changed")
+        layers = []
+        for layer in [] if dry else self.layers:
+            if (
+                layer.path
+                and checksum(layer.asset(self.store.root)) != self.snapshot["assets"][layer.path]
+            ):
+                raise ValueError("Ambience changed")
+            if not layer.placements:
+                layers.append(layer)
+                continue
+            local = [
+                item.model_copy(update={"after_segment": item.after_segment - a})
+                for item in layer.placements
+                if a < item.after_segment <= b
+            ]
+            if local:
+                layers.append(layer.model_copy(update={"placements": local}))
+        folder = self.store.private / "samples" / self.job / self.rev / uuid4().hex
+        folder.mkdir(parents=True)
+        report = self.renderer(
+            clips,
+            self.pauses[a:b],
+            layers,
+            self.store.cfg.mastering,
+            folder,
+            self.store.root,
+            self.m.title,
+        )
+        report.update(
+            sample=True,
+            revision=self.rev,
+            segments=ids[a:b],
+            dry=dry,
+            preview=str(folder / "mobile.mp3"),
+        )
+        save(folder / "quality.json", report)
+        return report
 
     def produce(self, redo: list[str] | None = None):
         self.require("approved for generation", "generated", "quality checked", "human reviewed")

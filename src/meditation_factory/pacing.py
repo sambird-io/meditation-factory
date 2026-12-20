@@ -70,7 +70,15 @@ def plan(m: Manifest, profile: Profile, spoken: float, padding=None) -> list[flo
             pauses.append(available * w / total if total else 0.0)
         else:
             # Natural mode bounds individual rests. Do not fill spare time.
-            if i == len(weights) - 1:
+            if s.pause_for:
+                gap = {
+                    "link": p.cue / 2,
+                    "cue": p.cue,
+                    "practice": p.practice,
+                    "listen": p.longest,
+                    "finish": p.finish,
+                }[s.pause_for]
+            elif i == len(weights) - 1:
                 gap = p.finish
             elif s.pause_weight is not None:
                 gap = p.practice * w / profile.reflective_s

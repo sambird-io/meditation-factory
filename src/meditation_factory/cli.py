@@ -40,6 +40,7 @@ def parser():
     new.add_argument("--purpose", choices=sorted(pacing.PRESETS))
     for action, help_text in {
         "prepare": "Import an existing, authorised continuous mono performance",
+        "sample": "Audition consecutive recorded passages locally, before rendering",
         "audit": "Align the complete delivery file and prepare a listening worksheet",
         "watch": "Record a voice-specific finding and optionally reject a take",
         "history": "Compare build costs, retakes and quality across revisions",
@@ -71,9 +72,19 @@ def parser():
         if action in {"render", "estimate"}:
             cmd.add_argument("--redo", action="append", metavar="SEGMENT")
         if action == "prepare":
+            cmd.add_argument("--lead-in", type=float, default=0)
+            cmd.add_argument(
+                "--holds",
+                type=Path,
+                help="JSON intervals for extending quiet moments in the source",
+            )
             cmd.add_argument("--source", type=Path, required=True)
             cmd.add_argument("--windows", type=Path)
             cmd.add_argument("--segment")
+        if action == "sample":
+            cmd.add_argument("--first", required=True)
+            cmd.add_argument("--last", required=True)
+            cmd.add_argument("--dry", action="store_true")
         if action == "watch":
             cmd.add_argument("--word", required=True)
             cmd.add_argument("--notes", required=True)
@@ -108,6 +119,8 @@ def run_item(p: Production, args):
             p.authorize(Decimal(args.max_usd))
         case "render":
             return p.produce(args.redo)
+        case "sample":
+            return p.sample(args.first, args.last, dry=args.dry)
         case "cost":
             return p.costs()
         case "preview":
@@ -196,7 +209,13 @@ def run(args):
                 raise ValueError("Manifest id must match filename")
             if args.action == "prepare":
                 result = recordings.prepare(
-                    store, m, args.source, read(args.windows) if args.windows else [], args.segment
+                    store,
+                    m,
+                    args.source,
+                    read(args.windows) if args.windows else [],
+                    args.segment,
+                    lead_in_s=args.lead_in,
+                    holds=read(args.holds) if args.holds else None,
                 )
             elif args.action == "history":
                 result = {"builds": list(learning.history(store, slug))}

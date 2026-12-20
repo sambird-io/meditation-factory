@@ -15,7 +15,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
-from . import continuity
+from . import acoustics, continuity
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -32,6 +32,23 @@ def tame_bursts(x, rate, band, threshold):
     return (x + (gain[:, None] - 1) * h).astype("float32")
 
 
+class Placement(BaseModel):
+    """Play part of a recording once, relative to an editor-selected passage."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    after_segment: int = Field(ge=1)
+    offset_s: float = Field(default=0, ge=-60, le=60)
+    start_s: float = Field(default=0, ge=0)
+    duration_s: float = Field(ge=0.2, le=300)
+    fade_s: float = Field(default=1, ge=0.02, le=60)
+
+    @model_validator(mode="after")
+    def check_fades(self) -> Self:
+        if 2 * self.fade_s > self.duration_s:
+            raise ValueError("Both fades must fit the sound")
+        return self
+
+
 class Layer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     kind: Literal["rain", "surf", "file"]
@@ -42,6 +59,8 @@ class Layer(BaseModel):
     burst_margin_db: float | None = Field(default=None, ge=2, le=18)
     seed: int = Field(default=1, ge=0)
     crossfade_s: float = Field(default=0.8, ge=0.01, le=10)
+    placements: list[Placement] = Field(default_factory=list)
+    highpass_hz: float = Field(default=0, ge=0, le=1500)
 
     @model_validator(mode="after")
     def check_asset(self) -> Self:
@@ -50,8 +69,8 @@ class Layer(BaseModel):
                 raise ValueError("File layers need a workspace path and license record")
             if Path(self.path).is_absolute() or ".." in Path(self.path).parts:
                 raise ValueError("Use a path inside the workspace")
-        elif self.path or self.license:
-            raise ValueError("Only file layers accept path and license")
+        elif self.path or self.license or self.placements or self.highpass_hz:
+            raise ValueError("Only file layers accept assets, high-pass filtering and placements")
         return self
 
     def asset(self, root: Path) -> Path:
@@ -75,6 +94,10 @@ class Mastering(BaseModel):
     min_voice_margin_db: float = Field(default=14, ge=6, le=40)
     soften_plosives: bool = False
     highpass_hz: float = Field(default=55, ge=0, le=150)
+    soften_clicks: bool = False
+    deess_db: float = Field(default=0, ge=0, le=5)
+    level_match: float = Field(default=1, ge=0, le=1)
+    max_rest_floor_dbfs: float | None = Field(default=None, ge=-100, le=-30)
 
 
 def _db(value: float) -> float:
@@ -125,18 +148,26 @@ def _soften_bursts(x, rate, detected=None):
 
 
 def _segment(
-    path: Path, cfg: Mastering, index: int, issues: list[str], detected=None
+    path: Path, cfg: Mastering, index: int, issues: list[str], detected=None, source=None
 ) -> tuple[np.ndarray, float]:
     x = _load(path, cfg.rate, mono=True)
+    width = cfg.rate // 25
+    if len(x) < width:
+        raise ValueError(f"Segment {index} shorter than 40 ms")
+    if np.max(np.abs(np.diff(x))) > 0.7:
+        issues.append(f"Abrupt sample jump in segment {index}")
+    findings = acoustics.inspect_take(x, cfg.rate, cfg.soften_clicks)
+    if source is not None:
+        source.update(findings)
     if cfg.highpass_hz:
         sos = signal.butter(2, cfg.highpass_hz, "highpass", fs=cfg.rate, output="sos")
         x = signal.sosfilt(sos, x).astype("float32")
     if cfg.soften_plosives and len(x) >= cfg.rate // 4:
         x = _soften_bursts(x, cfg.rate, detected)
+    x, sibilants = acoustics.soften_sibilance(x, cfg.rate, cfg.deess_db)
+    if source is not None:
+        source["sibilants"] = sibilants
     # Analyse only supplied speech. Authored silences have no upper limit here.
-    width = cfg.rate // 25
-    if len(x) < width:
-        raise ValueError(f"Segment {index} shorter than 40 ms")
     windows = x[: len(x) // width * width].reshape(-1, width)
     rms = np.sqrt(np.mean(windows**2, axis=1))
     active = rms > _gain(-55)
@@ -151,11 +182,11 @@ def _segment(
     flatness = np.exp(np.log(energy).mean(axis=1)) / energy.mean(axis=1)
     if np.median(flatness) > 0.35:
         issues.append(f"Possible broadband noise in segment {index}")
-    if np.max(np.abs(np.diff(x))) > 0.7:
-        issues.append(f"Abrupt sample jump in segment {index}")
     level = _db(float(np.sqrt(np.mean(rms[active] ** 2))))
     # Keep relative dynamics, correcting at most 4 dB towards the reference.
-    change = max(-4, min(4, -23 - level))
+    change = cfg.level_match * max(-4, min(4, -23 - level))
+    if source is not None:
+        source["level_change_db"] = round(change, 3)
     x *= _gain(change)
     ramp = np.linspace(0, 1, round(cfg.rate * 0.006))
     x[: len(ramp)] *= ramp
@@ -166,6 +197,9 @@ def _segment(
 def _texture(layer: Layer, rate: int, root: Path) -> np.ndarray:
     if layer.kind == "file":
         data = _load(layer.asset(root), rate)
+        if layer.highpass_hz:
+            sos = signal.butter(2, layer.highpass_hz, "highpass", fs=rate, output="sos")
+            data = signal.sosfilt(sos, data, axis=0).astype("float32")
     else:
         rain = layer.kind == "rain"
         rng = np.random.default_rng(layer.seed)
@@ -180,6 +214,8 @@ def _texture(layer: Layer, rate: int, root: Path) -> np.ndarray:
         raise ValueError("Ambience must be at least 100 ms long")
     if layer.burst_margin_db is not None:
         data = tame_bursts(data, rate, 1750, layer.burst_margin_db)
+    if layer.placements:
+        return data
     # Crossfade the wrap, leaving the first complete loop phase-continuous.
     n = min(round(layer.crossfade_s * rate), len(data) // 3)
     theta = np.linspace(0, np.pi / 2, n)[:, None]
@@ -189,6 +225,31 @@ def _texture(layer: Layer, rate: int, root: Path) -> np.ndarray:
     if rms < 1e-8:
         raise ValueError("Silent ambience file")
     return loop / rms
+
+
+def _placements(layer, data, spans, frames, rate):
+    """Limit the loudest 100 ms of each event, without boosting the whole loop."""
+    for item in layer.placements:
+        if item.after_segment > len(spans):
+            raise ValueError("Ambience placement references an unknown segment")
+        start = spans[item.after_segment - 1][1] + round(item.offset_s * rate)
+        i = round(item.start_s * rate)
+        length = round(item.duration_s * rate)
+        if start < 0 or start + length > frames or i + length > len(data):
+            raise ValueError("Ambience placement outside source or programme")
+        x = data[i : i + length].copy()
+        n = round(item.fade_s * rate)
+        fade = np.sin(np.linspace(0, np.pi / 2, n))[:, None] ** 2
+        x[:n] *= fade
+        x[-n:] *= fade[::-1]
+        width = rate // 10
+        blocks = x[: len(x) // width * width].reshape(-1, width, x.shape[1])
+        peak = np.sqrt(
+            max(np.mean(blocks**2, axis=1).max(), np.mean(x[-width:] ** 2, axis=0).max())
+        )
+        if peak < 1e-8:
+            raise ValueError("Silent ambience placement")
+        yield start, x / peak
 
 
 def _bed(
@@ -201,7 +262,14 @@ def _bed(
     voice_db: float,
 ) -> float:
     """Stream the timeline in blocks, anticipating narration by 400 ms."""
-    sources = [(layer, _texture(layer, cfg.rate, root)) for layer in layers]
+    sources = []
+    for layer in layers:
+        data = _texture(layer, cfg.rate, root)
+        if layer.placements:
+            for start, event in _placements(layer, data, spans, frames, cfg.rate):
+                sources.append((layer, start, event))
+        else:
+            sources.append((layer, None, data))
     peak_rms = 0.0
     with sf.SoundFile(out, "w", cfg.rate, 2, subtype="FLOAT") as stem:
         for pos in range(0, frames, cfg.rate):
@@ -216,9 +284,17 @@ def _bed(
                         ),
                     )
             mix = np.zeros((len(t), 2), dtype="float32")
-            for layer, loop in sources:
+            for layer, start, loop in sources:
+                if start is not None and (start > t[-1] or start + len(loop) <= pos):
+                    continue
                 gain = _gain(voice_db + layer.level_db) * 10 ** (-layer.duck_db * env / 20)
-                mix += loop[t % len(loop)] * gain[:, None]
+                if start is None:
+                    mix += loop[t % len(loop)] * gain[:, None]
+                else:
+                    a, b = max(pos, start), min(pos + len(t), start + len(loop))
+                    mix[a - pos : b - pos] += (
+                        loop[a - start : b - start] * gain[a - pos : b - pos, None]
+                    )
             if cfg.fade_in_s:
                 mix *= np.minimum(1, t / (cfg.fade_in_s * cfg.rate))[:, None]
             if cfg.fade_out_s:
@@ -286,7 +362,40 @@ def render(
         silence = np.zeros(cfg.rate, dtype="float32")
         for i, (clip, pause) in enumerate(zip(clips, pauses, strict=True), start=1):
             positions = []
-            x, level = _segment(clip, cfg, i, issues, positions)
+            source = {}
+            x, level = _segment(clip, cfg, i, issues, positions, source)
+            for side in source["active_edges"]:
+                offset = 0 if side == "start" else len(x) - 1
+                acoustic.append(
+                    {
+                        "at_s": (stem.tell() + offset) / cfg.rate,
+                        "reason": f"Check the {side} of passage {i} for a cut word or breath",
+                    }
+                )
+            if source["sibilants"]:
+                strongest = max(source["sibilants"], key=lambda event: event["depth_db"])
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate + strongest["at_s"],
+                        "reason": "Check softened sibilants for clarity and natural air in this passage",
+                    }
+                )
+            for event in source["impulses"]:
+                action = "softened" if event["attenuation_db"] else "possible"
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate + event["at_s"],
+                        "reason": f"Check {action} click against the original consonant or breath",
+                    }
+                )
+            quiet = source["quiet_window"]
+            if quiet and quiet["floor_dbfs"] + source["level_change_db"] > level - 35:
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate + quiet["at_s"],
+                        "reason": "Check the source pause for hiss, breath or room noise",
+                    }
+                )
             for at in positions:
                 acoustic.append(
                     {
@@ -295,7 +404,7 @@ def render(
                     }
                 )
             levels.append(level)
-            takes.append({**continuity.describe(x, cfg.rate), "level_db": level})
+            takes.append({**continuity.describe(x, cfg.rate), "level_db": level, "source": source})
             spans.append((stem.tell(), stem.tell() + len(x)))
             stem.write(x)
             samples = round(pause * cfg.rate)
@@ -349,6 +458,9 @@ def render(
             issues.append(f"Loudness out of range in {path.name}")
         if reading["true_peak_db"] > cfg.true_peak_db:
             issues.append(f"True peak too high in {path.name}")
+    rests = acoustics.inspect_rests(
+        out, spans, frames, cfg.rate, cfg.max_rest_floor_dbfs, acoustic, issues
+    )
     return {
         "passed": not issues,
         "issues": issues,
@@ -358,6 +470,7 @@ def render(
         "speech_bed_db": bed_db,
         "speech_frames": spans,
         "acoustic_cues": acoustic,
+        "rests": rests,
         "takes": takes,
         "transitions": continuity.compare(takes, spans, cfg.rate),
         "rate": cfg.rate,
