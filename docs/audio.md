@@ -81,3 +81,53 @@ The word sheet flags uncertain recognition below 0.85 or without a score, disagr
 For file beds with bright calls, try a layer `burst_margin_db` between 2 and 18. This gently reduces high-band excursions relative to the median using the same envelope in both channels. Check for audible pumping. Mastering `soften_plosives` targets brief isolated releases with most energy below 170 Hz. It logs every intervention. Both treatments are off by default. Compare dry takes to the final encoded mix before retaining them.
 
 A listener must check every word and cue, explain flagged decisions, hear the whole programme and give each dimension at least 4/5. No unresolved issue may remain. Score 1 for disruptive, 2 for distracting, 3 for needs revision, 4 for natural and reassuring and 5 for exceptional. No averaging across weak dimensions. The scorecard covers pronunciation, requested accent, cadence and emphasis, warmth, naturalness, voice consistency, breath, pace and silence, ambience, transitions, audio integrity and immersion. Names are local attestations. The software cannot prove that a human listened.
+
+## Finding the source of static
+
+Start with the same passage at a fixed listening volume. Compare the original file, the prepared clip, the voice stem, the bed by itself, the lossless master and the decoded delivery. Use the start and end of a sentence as references. A clipped edge, a brief tick, a constant noise floor and a sharp S need different remedies.
+
+- If the source already contains the problem, compare a different take at the same level. Keep the same speaker, words and context. Test a single setting at a time with repeated readings. Never add stock breaths. Keep natural breaths that belong to the performance.
+- If only an edit clicks, move the cut into a real gap. The importer checks for a quiet 80 ms region, rejects transients above 0.01 peak amplitude inside that region and tapers both cut edges. Check that neither consonants nor breaths are cut. The source inspection also flags active clip edges before the mix fades.
+- If noise disappears with the bed off, inspect the original ambience at its actual mix gain. Normalising a quiet field recording can raise the entire background. Remove the noisy layer, select a cleaner recording or place short natural events. Avoid filtering the voice for a problem in the bed.
+- If the master is clean and the MP3 is distracting, compare the lossless and decoded versions on the same device and try a higher delivery bitrate. Encoding cannot recover information absent from a source file. Check at a normal listening volume before judging an amplified diagnostic clip.
+
+### Audition settings
+
+The following workspace fragment illustrates optional controls. The selected file needs at least 15 seconds of audio and the programme must extend past the end of the placement. Set the licence to the actual source record.
+
+```json
+{
+  "beds": {
+    "quiet": [],
+    "garden": [{
+      "kind": "file", "path": "garden.wav", "license": "Original field recording",
+      "highpass_hz": 240, "duck_db": 2, "level_db": -38,
+      "placements": [
+        {"after_segment": 2, "start_s": 10, "duration_s": 5, "offset_s": -1, "fade_s": 1.5}
+      ]
+    }]
+  },
+  "mastering": {
+    "bitrate_kbps": 192, "soften_clicks": true, "deess_db": 2,
+    "level_match": 0.5, "max_rest_floor_dbfs": -62
+  }
+}
+```
+
+A placement references the end of a supplied clip, counting segments from one. It moves with that passage. A negative offset starts the event before that edge. Source time starts at zero. Each event plays once with linked stereo fades. Both fades must fit. A layer with placements is silent elsewhere. Its reference for relative gain is the loudest measured 100 ms block in either channel after the fades. An ordinary layer still loops and uses whole-loop RMS. Overlapping sounds add together. Check the rendered mix. Layer high-pass filtering affects the background only.
+
+The speech processor runs on a copy. Compare each treatment against its bypass.
+
+| Control | Behaviour |
+| --- | --- |
+| `soften_clicks` | Off by default. Inspect isolated excursions up to about 8 ms with quiet flanks and at least 13 dB of contrast. Optionally attenuate 14 dB with a short taper. Hard sample jumps remain failures even after attenuation. |
+| `deess_db` | Default zero, maximum 5 dB. Reduce a dominant high band above 4.5 kHz during short bursts. Listen for softened consonants or a lisp. The strongest event per passage appears on the worksheet. All detected events are listed under `takes[].source.sibilants`. |
+| `level_match` | Default 1 applies the original correction towards −23 dBFS, limited to 4 dB. A smaller fraction preserves more of a single performance’s dynamics. Zero leaves the supplied relative levels intact. The final loudness and spread checks still apply. |
+
+### How to read the noise report
+
+`takes[].source` reports the original active edges, suspected clicks, a quiet interval and the later gain correction. A source interval needs at least 320 ms below the peak frame level by 20 dB. The reported window has the highest 20th percentile level among those intervals. This can pick up a soft word or breath. An absent measurement means there was no qualifying window.
+
+`rests` covers each **inserted** gap of at least 0.9 s, including the tail. Exclude 200 ms at both ends and analyse complete 100 ms windows using the louder channel. Compare `floor_dbfs` (20th percentile) with `p95_dbfs` for bed, master and decoded MP3. Bed readings precede mastering gain. The calculation bottoms out at −140 dBFS. A sparse event can have a low floor and an audible peak.
+
+A floor above −58 dBFS in the master or MP3 prompts listening. A decoded floor above −80 dBFS and more than 6 dB above the master also prompts listening. An optional `max_rest_floor_dbfs` from −100 to −30 blocks builds when either delivery exceeds it. Leave this unset for intentional continuous backgrounds unless you have a suitable limit. It cannot identify a hiss under speech, certify a quiet listening environment or distinguish ambience from noise. The thresholds are local production choices. Confirm on headphones and a phone.

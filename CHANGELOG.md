@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 · Unreleased
+## 0.3.0 · Unreleased
+
+- Audition recorded passages locally without generating speech or entering a review decision.
+- Add short holds inside quiet source intervals, a lead-in and purpose-specific pauses. Use optional click attenuation, high-band control and partial level matching.
+- Place individual file events and measure the bed, master and decoded MP3 during rests. An optional rest limit blocks noisy builds.
+- Rebuild on a new revision and refresh listening evidence. Keep the original environment for older reviews. The public catalogue stays at v1.
+
+## 0.2.0 · Development checkpoint
 
 - Natural timing for untimed drafts, five practice types, normal default synthesis speed, optional plosive and bed treatment, recorded performances and targeted retakes.
 - Offline transcript evidence, contextual word and acoustic cues, a private listening worksheet, voice findings, dictionary support and build history.

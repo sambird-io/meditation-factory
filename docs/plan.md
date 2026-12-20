@@ -38,3 +38,7 @@ The [study record](lessons.md) covers the controlled speech trials and three pro
 4. **Adoption.** Compare a local speech model and structured writer on the same review rubric. Consider a local listening and editing interface after observing creators. Defer hosted systems and billing.
 
 Resume with the creator guide, test suite and the first outstanding gate. Record the tested commit, provider model, versioned private workspace, budget, licence evidence and review results outside this repository.
+
+## Quiet-passage checkpoint
+
+The recorded path now supports local excerpts, internal holds, purpose-specific rests, optional click and sibilance treatment and timed file events. Tests cover isolated impulses, protected consonants and breaths, active edges, stereo phase cancellation, source edits, rejected cuts, background limits, timing and sample isolation. A private paired audition exercised full reassembly, fresh word evidence and negative export checks. Human device review, calibration on more speakers and independent listener preference remain open. See [the listening record](lessons.md#20-december-2026--listening-in-the-gaps).

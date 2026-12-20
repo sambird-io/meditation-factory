@@ -32,3 +32,13 @@ The earlier 156-word morning test filled 160 seconds, or 58.5 words per minute. 
 2. Match listening level, alternate order and hide the settings during the first pass. Listen dry and with identical ambience. Check words in context and any join on both sides.
 3. Ask where attention left the practice, whether the voice felt present and reassuring, and whether the listener would voluntarily return tomorrow. Record verbatim concerns privately. Compare time, cost, replacement rate, recognition findings and individual listening dimensions separately.
 4. Keep a dated private profile and dictionary version alongside the build and acceptance evidence. Promote only a reviewed configuration. Check a new, previously unheard script before wider reuse. Never treat a lower flag count as proof of improvement.
+
+## 20 December 2026 · Listening in the gaps
+
+A listener heard static in a technically passing mix. The bed alone reproduced a continuous rushing sound. In the corresponding voice-only rests we measured digital silence. The noise was already present before final encoding. The old speech-margin check measured background under narration and missed the main distraction during pauses.
+
+In a private trial, six rests in the previous mix exceeded a provisional −62 dBFS ceiling for sustained background. After replacing the continuous layer with three short field-recording events, none of the new rests exceeded that ceiling. This comparison used different performances and arrangements. The isolating control was the paired dry mix for each edition. A quiet floor can coexist with a distracting event. Review both the floor and the high percentile, then listen.
+
+Six short readings compared two stability settings on one speech model and a second model at its defaults. The second model changed the grouping of words more than adjusting stability in the first pair of trials. It also ran through some questions too quickly. In the assembled trial, extending existing quiet windows and comparing alternative endings brought the estimated phrase rate from 189 to 176 words per minute. No voiced samples were stretched. This rate counts pauses within clips and depends on segmentation.
+
+Against the [professional examples](#professional-comparison), listen particularly to how long a guide waits after an open question, how lightly an alternative is introduced and whether the next invitation sounds connected. Some generated examples still sound rehearsed. Keep a retake only after comparing its neighbouring sentences and listening to the full mix. Different models and settings move together in the second comparison, and there is no independent human preference result yet.

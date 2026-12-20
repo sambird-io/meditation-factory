@@ -94,3 +94,11 @@ Use authenticated transport, access controls and a trusted deployment process. C
 5. The private `recordings` directory holds imported sources and indexes. The `learning` directory holds content-addressed, per-voice and language findings. Each build has a `production.json` record. Keep the complete workspace together. Trust depends on filesystem access and reviewer honesty. Digests detect changes and do not authenticate an operator.
 
 Old manifests retain target timing. The engine version changes the snapshot. Use the original environment for historic approved releases. New live sync requires the 0.2 approval receipt. Rebuild and reassess before migrating, using a new version for changed releases. The public catalogue schema stays at v1.
+
+## 0.3 audio revisions
+
+Prepared recordings retain source hashes, editor-selected windows, internal holds and lead-in metadata. The recording profile’s explicitly supplied model, speed and stability are distinguished from schema defaults. The history report leaves unknown imported settings empty and records the number of softened clicks and the highest measured mobile rest floor.
+
+The local sample command uses the prepared clips and timing plan for an inclusive range. It writes a separate report, stems and encodings beneath private storage in `samples/<id>/v<n>/<revision>/<sample>/`. It cannot advance production state. The main renderer passes source, transition and rest cues through the existing build-bound word sheet. A configured background limit can fail the technical gate before review.
+
+The new engine version opens a fresh revision for old inputs. Keep the original engine and workspace with an archived build. Reuse cached speech where the synthesis key matches, then rebuild and reassess. Never copy a listening assessment to a new mix. The workspace schema remains at 1 and the public catalogue is unchanged. Earlier clients cannot read new optional input fields.

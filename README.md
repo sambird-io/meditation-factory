@@ -32,6 +32,10 @@ meditate -w "$studio" preview a-gentle-start
 
 Open the returned MP3 path at low volume. Expect tones separated by deliberate pauses. This tests timing, metering and export. Use a durable directory outside the repository for real work.
 
+## Listen before rendering
+
+With a prepared recording, [compare a few passages](docs/creator.md#audition-a-few-passages-before-a-full-render) with and without ambience. The [mixing guide](docs/audio.md#finding-the-source-of-static) explains how to trace noise, keep breaths intact and check the quiet parts of a finished file.
+
 ## Make your own
 
 ```sh

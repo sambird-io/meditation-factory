@@ -147,3 +147,23 @@ The listener name must match the form. Only proceed after a real review. A new r
 - For hosted speech, check `estimate morning --redo light` against the remaining cumulative cap before `render morning --redo light`. For recorded input use `prepare morning --source replacement.wav --segment light`, then review, authorise and render the new revision. Recheck both joins, every word and the full encoded session. A replacement with identical rejected audio still fails.
 - A private profile may include `"watch_words": {"open":"Check the second syllable"}`. Confirm any pronunciation change on two sentences before adding a local `pronunciation` alias. Aliases match whole words or phrases case-insensitively in one pass. Keep the editorial text intact. For compatible [ElevenLabs speech requests](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), set `dictionaries` to up to three objects containing `pronunciation_dictionary_id` and `version_id`. Keep IDs private. A native dictionary change invalidates all prompts using it. Test support for the chosen model and rule type. Imported audio must already contain the correction.
 - Use `history` to compare technical results, cost reservations, requests, changed waveforms, alignment and listening scores. Replacement rate counts different waveform hashes among same-voice, same-ID, same-text passages compared with the preceding build. First builds have no rate. Unavailable provider charges and listener scores stay null. Check `cost` for interrupted requests. Keep settings from successful approvals in private version control. See the [delivery record](lessons.md).
+
+## Audition a few passages before a full render
+
+For an authorised recording, keep a connected performance together where possible. Use `timing: "natural"` in the manifest. For each passage choose at most one of `pause_s`, `pause_weight` or `pause_for`. The last uses the selected purpose’s timing guide. A `link` uses half the cue time, `cue` leaves a short response, `practice` gives time to act, `listen` uses the longest rest and `finish` leaves closing space. The planner accounts for existing quiet at both edges. Keep explicit fixed gaps for timed instructions.
+
+The example assumes three segments named s01, s02 and s03, a recorded profile and a single mono file. The example times must be replaced with real quiet windows found by listening. Two cut windows create three clips. The optional holds add time inside a clip without dividing it into separately levelled takes.
+
+```sh
+printf '%s\n' '[[7.1,7.6],[15.2,15.8]]' > cuts.json
+printf '%s\n' '[[3.3,3.8,0.35],[10.1,10.6,0.5]]' > holds.json
+meditate -w "$studio" prepare session --source performance.wav --windows cuts.json --holds holds.json --lead-in 0.7
+meditate -w "$studio" sample session --first s01 --last s02 --dry
+meditate -w "$studio" sample session --first s01 --last s02
+```
+
+Use original file seconds throughout. Each hold gives the start and end of a quiet search interval followed by 0.05 to 1.5 seconds to insert. Order both lists and avoid overlaps. The interval must be at least 200 ms. Longer opportunities to practise deserve a separate passage. The optional lead-in adds up to two seconds before the first clip. Each source edit requires checking both sides by ear.
+
+The two samples apply the same voice treatment. The dry sample mutes ambience. Compare treatment settings by changing one value and sampling again. Listen at matched loudness, compare the joins, and allow time to carry out the instruction. A sample has its own mastering gain and fades. Continuous layers restart locally and only placements anchored to the selected passages are included. Widen the selection if an event extends beyond its bounds.
+
+Samples use existing recorded files only. No speech request, cost reservation, state transition or publication is possible through this command. Output lives in the private samples folder. After choosing a version, use the normal script review, authorisation, full render, fresh audit and human review. See the [noise report](audio.md#how-to-read-the-noise-report) before accepting a technical pass.
