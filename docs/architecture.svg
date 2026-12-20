@@ -40,8 +40,8 @@
   <text x="64" y="328" class="detail">Pause and fade settings</text>
   <rect class="node" x="368" y="238" width="320" height="116" rx="12"/>
   <text x="388" y="271" class="title">Narration by segment</text>
-  <text x="388" y="302" class="detail">Reuse verified takes or render</text>
-  <text x="388" y="328" class="detail">locally with the timing mock</text>
+  <text x="388" y="302" class="detail">Import a reading, reuse takes</text>
+  <text x="388" y="328" class="detail">or render timing tones</text>
   <rect x="770" y="153" width="288" height="186" rx="14" fill="#e9effa" stroke="#aabbda" stroke-width="1.5"/>
   <text x="792" y="188" class="zone" style="fill:#3d597d">OPTIONAL · HOSTED</text>
   <text x="792" y="227" class="title">Speech provider</text>
@@ -63,13 +63,13 @@
   <path class="line" d="M316 467H365"/>
   <rect class="gate" x="368" y="406" width="320" height="122" rx="12"/>
   <text x="388" y="440" class="title">Verify and approve</text>
-  <text x="388" y="470" class="detail">Audio QA and checksum checks</text>
+  <text x="388" y="470" class="detail">Audio checks and word audit</text>
   <text x="388" y="496" class="detail">Human listening and sign-off</text>
   <path class="line" d="M180 528V583"/>
   <rect class="node" x="44" y="586" width="272" height="112" rx="12"/>
   <text x="64" y="621" class="title">Private archive</text>
   <text x="64" y="650" class="detail">Takes, stems, WAV master</text>
-  <text x="64" y="675" class="detail">Inputs, costs and reports</text>
+  <text x="64" y="675" class="detail">Costs, findings and reviews</text>
   <path class="line" d="M528 528V583"/>
   <text x="540" y="561" class="edge">Test export</text>
   <rect class="node" x="368" y="586" width="320" height="112" rx="12" stroke-dasharray="6 4"/>

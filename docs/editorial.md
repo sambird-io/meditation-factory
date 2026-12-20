@@ -11,9 +11,10 @@ Each JSON file describes one script and arrangement. Keep it in a private, versi
 | `id`, `version` | Keep the stable slug across releases. Increment the positive integer for each new edition. Slugs use 1–80 lower-case ASCII letters, digits, underscores or hyphens, beginning with a letter or digit. |
 | `brief`, `prompt_version`, `objective` | Preserve the original request, how the text was prepared and the emotional intention. Revise the objective to reflect the actual piece. |
 | `title`, `description`, `audience`, `language`, `category`, `tags`, `safety`, `artwork` | Check these as public copy. Use a language tag such as `en-GB`. Artwork is an optional public HTTPS address or relative catalogue path without credentials or query parameters. Supply the artwork separately. |
-| `narration`, `ambience`, `target_s` | Select named workspace profiles and total seconds. Allow space for reflection after the spoken material. |
+| `narration`, `ambience`, `target_s` | Select named workspace profiles and the planned duration in seconds. |
+| `timing`, `purpose` | Choose `natural` for conversational delivery with purpose-specific rests or `target` to distribute remaining time. Set morning, grounding, reflective, breathing or sleep. |
 | `opening`, `closing`, segment `direction` | Private notes for the performer and listener reviewing the take. The included speech adapter does not interpret freeform direction. Configure the mix fades separately. |
-| `segments` | Each entry has a unique slug, spoken `text`, optional `direction` and `pause_s`. Keep IDs stable through edits. Use a non-negative number of seconds after a take, including the final take. Omit or set to `null` to share remaining time across flexible gaps. Use a separate take for a precisely timed gap. |
+| `segments` | Each entry has a unique slug, spoken `text`, optional `direction` and `pause_s`. Keep IDs stable through edits. Use a non-negative number of seconds after a take, including the final take. Omit or set to `null` for a flexible gap. Use a separate take for a precisely timed gap. |
 
 ## What the local writer can do
 

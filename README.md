@@ -2,11 +2,11 @@
 
 A local, provider-independent production engine for guided meditation. Start with a brief or your own paragraphs. Edit the script, choose a voice and sound bed, estimate costs, render separate tracks and review the finished recording before exporting a catalogue.
 
-**Pre-release · Python 3.11+ · macOS and Linux.** The offline provider makes timing tones. The ElevenLabs adapter is tested against a simulated transport. Professional narration and the reference listening benchmark await a licensed, budget-approved trial.
+**Pre-release · Python 3.11+ · macOS and Linux.** The offline provider makes timing tones. The ElevenLabs adapter is tested against a simulated transport. Authorised private recordings have exercised the import and review path. Human reference acceptance remains open.
 
 [![Architecture showing the private workspace, optional voice provider, review gates and approved catalogue](docs/architecture.svg)](docs/architecture.md)
 
-## Try a three-minute production
+## Try a morning practice
 
 Install Python 3.11+ and FFmpeg with libmp3lame. On macOS use `brew install python ffmpeg`. On a recent Ubuntu release use `sudo apt install python3 python3-venv ffmpeg libsndfile1`. Use WSL2 on Windows for now. From this checkout run the following.
 
@@ -41,6 +41,7 @@ meditate -w "$studio" new shore "An afternoon reset" --script my-script.txt --se
 
 Edit the resulting JSON in your preferred text editor. A blank line separates imported takes. The local writer uses original English templates or your own passages. It does not call a language model. The same review commands work on either input.
 
+- [Delivery lessons and benchmarks](docs/lessons.md) describes the listening trials, voice regressions and limits of the measurements.
 - [Creator guide](docs/creator.md) covers mixing, budgets, recovery, listening, approval and export.
 - [Writing and safety](docs/editorial.md) explains the editable format, review rules and evidence.
 - [Audio guide](docs/audio.md) explains source preparation, licensing and technical measurements.

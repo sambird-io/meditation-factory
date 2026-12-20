@@ -26,10 +26,14 @@ Five isolated mock renders totalled 16 minutes. All passed and exported through 
 
 Added per-passage pause weights, optional neighbouring text for speech synthesis and a private transition report. See the [listening study](research.md#listening-study) and [review procedure](audio.md#listening-across-a-pause). Offline tests exercise equal-level pitch and tone changes, edge padding, unvoiced input, repeated rests, context and cache isolation. The direct provider transport uses a stub. Evaluate real contextual synthesis in a separately authorised trial before adopting it. Existing approval and export gates remain in force.
 
+## Word review checkpoint · 20 December 2026
+
+The [study record](lessons.md) covers the controlled speech trials and three professional references. Two private morning mixes went through recorded import, deliberate rests, mastering, independent transcription, contextual audit and negative approval tests. A replacement changed one of eight passages. Neither mix has verified human acceptance. No public recording or credentials are included.
+
 ## Prioritised roadmap
 
-1. **Release gate.** Check GitHub Actions, confirm supplier rights, budget and data handling. Render one licensed reference. Review each word and transition, measure costs against billing and collect a listening assessment. Keep the rest of the library on hold until then.
-2. **Quality and reliability.** Calibrate noise and timing thresholds with authorised diverse speech. Add optional transcript alignment to detect omissions and repeats. Evaluate neighbourhood context, take selection across revisions and exact vendor usage reconciliation. Test recovery after network loss and disk exhaustion.
+1. **Release gate.** Check GitHub Actions, confirm supplier rights, budget and data handling. Obtain a verified word-by-word listening review and rights decision for a candidate. Reconcile reported charges with billing. Keep the rest of the library on hold until then.
+2. **Quality and reliability.** Calibrate noise and timing thresholds with authorised diverse speech. Measure missed and false word flags against independently labelled audio. Evaluate neighbourhood context, take selection across revisions and exact vendor usage reconciliation. Test recovery after network loss and disk exhaustion.
 3. **Scale.** Benchmark 30-minute originals and 500-item workspaces, index the ledger if needed, freeze release dependencies, generate a software bill of materials and validate native Windows locking and codecs.
 4. **Adoption.** Compare a local speech model and structured writer on the same review rubric. Consider a local listening and editing interface after observing creators. Defer hosted systems and billing.
 

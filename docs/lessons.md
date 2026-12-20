@@ -1,0 +1,34 @@
+# Delivery decisions and regression cases
+
+Keep a short, versioned record of observations, controlled changes and remaining uncertainty. Add a test when a failure can be reproduced. Keep the voice identity, rights evidence, raw audio, private profile, exact trials and listening decisions in the private workspace. A promising setting becomes a reference only after a listener and approver accept a complete mix.
+
+## 20 December 2026 · Natural speech and deliberate space
+
+We compared two British voices on identical copy. Six combinations of speed and stability each produced two 43-word readings. We then compared two longer performances per voice, assembled the morning practice and changed a single passage. All audio stayed private. The hosted trials were imported recordings. The direct API adapter was exercised with simulated transport.
+
+| Observation | Factory response | Regression |
+| --- | --- | --- |
+| A listener found “open” unnatural although recognition confidence exceeded 98%. | In British English, always replay that word in its invitation. Check the first vowel, first-syllable stress, the weaker second syllable and the link to the next phrase. Save voice-specific findings across scripts. | A correct, high-confidence “open” still needs a written decision. |
+| Slowing a whole take stretched ordinary words. Two takes at identical settings varied by more than four seconds on the short passage. | Start at normal speed. Compare at least two readings of the same sentence. Give the listener time after a complete thought. | Changing the duration estimate never stretches speech in natural mode. |
+| A clearer word arrived in a noticeably darker voice. | Check both joins and the entire revised programme. Reuse unaffected takes. An explicitly rejected waveform cannot clear review with a new cache key. | Stereo and pitch fixtures, one-passage reassembly, rejected take replay. |
+| The recogniser changed its reading of the same phrase after a bed adjustment. | Transcribe the delivery file anew. Preserve apparent substitutions, additions and omissions for contextual review. | A new audio checksum or build invalidates the old assessment. |
+| A low consonant release and bright birds drew attention away from the instruction. | Offer local, optional attenuation and keep the affected consonant on the worksheet. Judge the bed during rests too. | A brief low burst is attenuated while sustained vowels survive. Stereo gain remains linked. |
+
+### Professional comparison
+
+Listening samples covered the opening, middle and end of three professional recordings. The rate estimates below use a local English recogniser across the full file, including practice time, introductions and endings. They are approximate. No reference clips or transcripts are redistributed.
+
+| Guide | Approximate words per minute including rests | Listening observation |
+| --- | ---: | --- |
+| [Peter Morgan, Three minute breathing](https://sparc.bradfordhospitals.nhs.uk/resources/meditation-and-relaxation/) | 108 | Everyday connected speech, then a generous opportunity to practise. |
+| [Vidyamala Burch, The Tension Release Meditation](https://sparc.bradfordhospitals.nhs.uk/resources/meditation-and-relaxation/) | 92 | Related instructions stay connected. The guide gives more time after a change of attention. |
+| [Diana Winston, Body and Sound Meditation](https://www.uclahealth.org/uclamindful/guided-meditations) | 81 | Soft breaths and small variations in the endings make the invitation feel personal. Use this example to study delivery. |
+
+The earlier 156-word morning test filled 160 seconds, or 58.5 words per minute. Two shorter arrangements measured about 84 and 89 overall, with roughly 132 and 147 words per minute inside passages. Their pacing felt more conversational in sampled listening. One sounded more reserved and the other brighter. The trial changed performance, rests and mix between rounds, so it cannot isolate the cause of that preference. No verified human comparison or approval was recorded. These three examples cannot establish an ideal rate for different practices or listeners.
+
+### Next comparison
+
+1. Use the same words, model, speaker, context and output format. Change one setting, produce repeated takes within a cap and log all costs including discarded performances.
+2. Match listening level, alternate order and hide the settings during the first pass. Listen dry and with identical ambience. Check words in context and any join on both sides.
+3. Ask where attention left the practice, whether the voice felt present and reassuring, and whether the listener would voluntarily return tomorrow. Record verbatim concerns privately. Compare time, cost, replacement rate, recognition findings and individual listening dimensions separately.
+4. Keep a dated private profile and dictionary version alongside the build and acceptance evidence. Promote only a reviewed configuration. Check a new, previously unheard script before wider reuse. Never treat a lower flag count as proof of improvement.

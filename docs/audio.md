@@ -57,3 +57,27 @@ Pitch uses normalised autocorrelation on strong frames in a 65–350 Hz search r
 4. Clipping at source, unusable audio and decode failure abort processing. The report flags long runs of quiet 40 ms windows inside a clip, active-level spread, large sample jumps, sustained broadband noise, insufficient voice margin, channel or duration discrepancies and output loudness or peak failures. The margin compares the quietest active segment against the highest bed RMS during speech across one-second blocks. Very short transients may escape it. Noise detection uses spectral flatness and can miss hiss under speech, hum or intermittent background sounds. Listen to every transition and the words themselves before approval.
 
 Use a recent FFmpeg build with libmp3lame, ebur128 and alimiter on PATH or set `FFMPEG` to a trusted binary. A separately installed imageio-ffmpeg is also recognised. Use a libsndfile build with MP3 support. Stems are floating-point WAVs. Budget approximately 53 MB per finished minute at 48 kHz including both stems, the master and the default MP3, plus cached sources and revisions. Timeline processing streams to disk. Each ambience source and the current narration segment must fit in RAM. Archive sources, licence evidence, tool versions and the approved master. Different encoders, filters or libraries can produce different bytes.
+
+## Natural timing
+
+With `timing` set to `natural`, the planner budgets silence after connected thoughts. A short cue contains fewer than eight words. It subtracts existing quiet at the preceding and following clip edges from each flexible rest. It never shortens a recorded pause or changes playback speed. A fixed `pause_s` still adds exactly that much silence. For a flexible, non-final weighted cue the requested gap equals the practice gap times `pause_weight / reflective_s`, capped at the guide maximum. The last flexible gap uses the finish value.
+
+| Purpose | Cue, s | Practice, s | Finish, s | Maximum flexible rest, s | English phrase rate cue, words/min |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| morning | 2 | 5 | 4 | 8 | outside 115–185 |
+| grounding | 2.5 | 6 | 5 | 10 | outside 105–180 |
+| reflective | 3 | 9 | 6 | 16 | outside 95–175 |
+| breathing | 2 | 7 | 5 | 13 | outside 100–180 |
+| sleep | 4 | 12 | 10 | 22 | outside 80–165 |
+
+These are adjustable editorial starting points for listening. The breathing preset leaves space to observe a natural breath. It prescribes no respiratory cycle. Choose the purpose explicitly when category and brief disagree. The planner checks category first, then brief and falls back to reflective. Programme rate divides the word count by the entire duration. Phrase rate excludes clip edges and inserted gaps but includes internal rests. Both use whitespace counts.
+
+## Listening thresholds
+
+A technical pass covers the master and MP3. At defaults, require −16 LUFS within 1 LU, true peak no higher than −1 dBTP, at least 14 dB of voice margin with a bed, segment level spread at most 9 dB and no unplanned source gap above 3 seconds. Explicitly timed gaps belong to the arrangement. Do not raise the tolerances to get a pass.
+
+The word sheet flags uncertain recognition below 0.85 or without a score, disagreements with the original script, watch terms, suspicious boundaries and unusually long words. It checks gaps inside a sentence above 0.9 seconds and sentence breaks above 2.5 seconds within one take. A 40 ms frame above −35 dBFS inside a gap can indicate a breath, a sound or a timing error. Relative to neighbouring aligned words, a pitch shift over six semitones or a peak frame more than 8 dB louder or 13 dB quieter prompts a check. Sparse pitch estimates remain uncertain. These heuristics cannot certify phonemes, accent, intent or warmth. Review every word, even without a flag.
+
+For file beds with bright calls, try a layer `burst_margin_db` between 2 and 18. This gently reduces high-band excursions relative to the median using the same envelope in both channels. Check for audible pumping. Mastering `soften_plosives` targets brief isolated releases with most energy below 170 Hz. It logs every intervention. Both treatments are off by default. Compare dry takes to the final encoded mix before retaining them.
+
+A listener must check every word and cue, explain flagged decisions, hear the whole programme and give each dimension at least 4/5. No unresolved issue may remain. Score 1 for disruptive, 2 for distracting, 3 for needs revision, 4 for natural and reassuring and 5 for exceptional. No averaging across weak dimensions. The scorecard covers pronunciation, requested accent, cadence and emphasis, warmth, naturalness, voice consistency, breath, pace and silence, ambience, transitions, audio integrity and immersion. Names are local attestations. The software cannot prove that a human listened.

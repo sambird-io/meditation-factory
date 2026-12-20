@@ -84,3 +84,13 @@ for item in latest.values():
 ```
 
 Use authenticated transport, access controls and a trusted deployment process. Checksums detect changed bytes. They cannot authenticate an untrusted catalogue.
+
+## 0.2 review boundary
+
+1. The editor chooses a purpose, time policy and voice. The recording adapter can divide an existing performance at editor-selected quiet windows. Text hashes pin each imported take to its original passage. The timing planner schedules silence independently from the spoken clips.
+2. The renderer records track measurements, joins, acoustic interventions, source identifiers and costs privately. A technical pass only permits an audit. The offline recogniser or an independent evidence file supplies timed observations bound to the delivery MP3.
+3. The audit aligns the original script, checks local speech features, folds in voice findings and writes a versioned sheet, an offline player and evidence. The human assessment must match the full sheet digest, including the build ID. Every reassembly needs a new assessment.
+4. Listener, approver, exporter and delivery checks use trusted local records. New matching findings invalidate prior reviews. Rejected waveforms remain blocked. Local export writes a private receipt under `.factory/proofs`. Delivery checks that receipt, the reviewed build and current findings before copying. External copies already distributed still need manual withdrawal.
+5. The private `recordings` directory holds imported sources and indexes. The `learning` directory holds content-addressed, per-voice and language findings. Each build has a `production.json` record. Keep the complete workspace together. Trust depends on filesystem access and reviewer honesty. Digests detect changes and do not authenticate an operator.
+
+Old manifests retain target timing. The engine version changes the snapshot. Use the original environment for historic approved releases. New live sync requires the 0.2 approval receipt. Rebuild and reassess before migrating, using a new version for changed releases. The public catalogue schema stays at v1.

@@ -17,9 +17,9 @@ Edit `morning.json` directly. Read the [manifest guide](editorial.md). For exact
 Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering, budget, allowed reviewer names and destinations. Missing keys use defaults. Unknown keys fail validation. Print the full configuration schema with `python -c 'from meditation_factory.workspace import Workspace; import json; print(json.dumps(Workspace.model_json_schema(), indent=2))'`.
 
 - Choose `narration` and `ambience` by profile key. For natural woodland use a licensed file as shown in [mixing](audio.md). Built-in rain and surf are synthetic.
-- Use `wpm` for timing prediction. Flexible pauses share remaining time after measuring speech and deducting fixed gaps. The weights are `sentence_s` for short cues under eight words, `paragraph_s` for the final gap, and `reflective_s` otherwise. Only an explicit segment `pause_s` is an absolute duration. Long targets with sparse text can create long rests. Read the estimate.
-- To shape the practice, give a flexible segment a positive `pause_weight` up to 120. It replaces its default weight. If two flexible gaps have weights 2 and 5 they divide the available silence in that ratio. Use either a weight or a fixed `pause_s` per segment. Check the measured gaps in [the audio guide](audio.md#listening-across-a-pause).
-- Choose `tolerance_s` to allow small timing deviations. If using entirely fixed pauses, make sure both the predicted and actual speech can fit. Leave a flexible gap to absorb variations.
+- Use `wpm` for timing prediction. In target mode flexible pauses share remaining time after measuring speech and deducting fixed gaps. The weights are `sentence_s` for short cues under eight words, `paragraph_s` for the final gap, and `reflective_s` otherwise. Only an explicit segment `pause_s` is an absolute duration. Long targets with sparse text can create long rests. Read the estimate.
+- To shape the practice, give a flexible segment a positive `pause_weight` up to 120. It replaces its default weight. In target mode, if two flexible gaps have weights 2 and 5 they divide the available silence in that ratio. Use either a weight or a fixed `pause_s` per segment. Check the measured gaps in [the audio guide](audio.md#listening-across-a-pause).
+- Choose `tolerance_s` to allow small timing deviations. In target mode, if using entirely fixed pauses, make sure both the predicted and actual speech can fit. Leave a flexible gap to absorb variations.
 - Use `reviewers` to restrict names or leave empty for any named operator. Set `separate_approver` to require a different person from both editor and listener. Names are attestations on a trusted local machine.
 
 ## Optional speech context
@@ -58,7 +58,7 @@ For a batch, append IDs to `estimate`, `review`, `authorize` or `render`. A cap 
   "model": "eleven_multilingual_v2",
   "rights": "",
   "usd_per_k": "0.08",
-  "speed": 0.9,
+  "speed": 1.0,
   "stability": 0.6,
   "similarity": 0.75,
   "style": 0,
@@ -79,7 +79,7 @@ meditate -w "$studio" qa a-gentle-start
 meditate -w "$studio" preview a-gentle-start
 ```
 
-4. Record an actual listening assessment using the rubric below. Confirm pronunciation, pace, ambience and rights before signing off. Archive the approved reference and review notes. Compare later releases to it at matched volume before scaling production.
+4. Complete the [word audit](#audit-the-finished-mix) and record an actual listening assessment using the rubric below. Confirm pronunciation, pace, ambience and rights before signing off. Archive the approved reference and review notes. Compare later releases to it at matched volume before scaling production.
 
 Speed affects the API. Warmth, breath, intonation, opening, closing and free-text direction are human notes. Pronunciation replacements are literal, case-sensitive whole words or phrases sent to synthesis. Verify the spoken result against the original transcript.
 
@@ -98,3 +98,52 @@ Sandbox export tests the file contract for mocks. For an approved licensed relea
 ## Recovery
 
 A failed command returns JSON on stderr and exit 2. Fix the cause before retrying. Run `render` again without a redo flag after interruption. Valid completed clips are reused. A pending request might have been billed. Reconcile with the provider before retrying. All attempted reservations remain counted, even on failure. Use `authorize` again only after approving any increase. Editing workspace settings creates a new revision. Archive the entire workspace including hidden state before migration. Never remove the ledger to bypass a limit.
+
+## Choosing pace
+
+For new briefs without a requested duration, the factory uses natural timing. A minute count in the brief, `--seconds` or an existing manifest without `timing` selects target timing. Override with `--timing natural --purpose morning`. The natural plan treats `target_s` as an estimate. It measures rests separately from speaking rate. See [purpose guides](audio.md#natural-timing). Start with a normal reading, compare a repeat and change one setting at a time before ordering the full script.
+
+## Import a continuous performance
+
+Select a voice profile with `provider` set to `recorded` and document its rights. Use a stable, distinct profile key per narrator. Keep a private receipt for any external spend. Importing existing audio makes no network calls and cannot account for costs charged outside the workspace. Prepare the recording before estimating or opening the job.
+
+```sh
+meditate -w "$studio" prepare morning --source reading.wav --windows cuts.json
+meditate -w "$studio" estimate morning
+```
+
+Use mono audio at 16 kHz or above. For three paragraphs a cuts file might contain `[[12.1,13.0],[21.4,22.2]]`. Supply one ordered window per join, at least 0.2 seconds long, verified by ear. The factory searches for 80 ms of quiet and applies short edge fades. The editor must verify the correct sentence falls either side. For a single passage omit the windows. Use the normal editorial review, authorisation with zero additional spend and render steps. Changing a recording opens a fresh revision.
+
+## Audit the finished mix
+
+All non-mock providers require a word audit. Use a compatible local Python environment for the optional `asr` extra, for example Python 3.12 with `python -m pip install '.[asr]'` from this checkout. Obtain an appropriate local faster-whisper model separately. Use a multilingual model for other languages. Check model terms and retain provenance. The recogniser receives the full MP3 without a script prompt.
+
+```sh
+meditate -w "$studio" audit morning --model /path/to/local-model
+```
+
+If using a separate ASR environment, run the standalone script in that environment. Set `FFMPEG` if needed. Use the exact MP3 from `preview`.
+
+```sh
+python src/meditation_factory/transcribe.py "$mp3" /path/to/local-model --language en-GB > evidence.json
+meditate -w "$studio" audit morning --evidence evidence.json
+```
+
+An independent recogniser can supply the same JSON format. Include `audio_sha256`, a nonblank `recogniser` label and ordered `words` with `text`, `start` and `end` in seconds, and optional `confidence` from 0 to 1. Never fill the evidence from a prompt. A wrong file digest, non-finite numbers or impossible times block the audit.
+
+Open the returned private HTML beside its MP3. Play the entire meditation, then select each word to hear its context. Check every cue. Give a specific listening reason for each flag, mark corrections, record remaining concerns and download the assessment before closing. A blank form, missing decision, unresolved issue or score below four blocks progression. The worksheet contains private material. Keep downloaded files out of the public package.
+
+```sh
+meditate -w "$studio" listen morning --by "Listener" --notes "$LISTENING_NOTES" --assessment "$assessment"
+meditate -w "$studio" approve morning --by "Approver"
+meditate -w "$studio" history morning
+```
+
+The listener name must match the form. Only proceed after a real review. A new render requires a fresh audit and full listening pass. Re-running audit also clears the current approval. The notes-only demo path is limited to mock tones in the sandbox.
+
+## Correct a passage and retain the lesson
+
+- Use `watch morning --by "Editor" --word open --notes "Check stress in the whole invitation"` with the usual workspace prefix. Append `--reject-segment light` to block a confirmed bad take. Use the actual segment ID. The finding follows this voice and language to future scripts. New relevant findings require fresh review before release or sync.
+- For hosted speech, check `estimate morning --redo light` against the remaining cumulative cap before `render morning --redo light`. For recorded input use `prepare morning --source replacement.wav --segment light`, then review, authorise and render the new revision. Recheck both joins, every word and the full encoded session. A replacement with identical rejected audio still fails.
+- A private profile may include `"watch_words": {"open":"Check the second syllable"}`. Confirm any pronunciation change on two sentences before adding a local `pronunciation` alias. Aliases match whole words or phrases case-insensitively in one pass. Keep the editorial text intact. For compatible [ElevenLabs speech requests](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), set `dictionaries` to up to three objects containing `pronunciation_dictionary_id` and `version_id`. Keep IDs private. A native dictionary change invalidates all prompts using it. Test support for the chosen model and rule type. Imported audio must already contain the correction.
+- Use `history` to compare technical results, cost reservations, requests, changed waveforms, alignment and listening scores. Replacement rate counts different waveform hashes among same-voice, same-ID, same-text passages compared with the preceding build. First builds have no rate. Unavailable provider charges and listener scores stay null. Check `cost` for interrupted requests. Keep settings from successful approvals in private version control. See the [delivery record](lessons.md).

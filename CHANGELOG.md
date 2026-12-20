@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 · Unreleased
+## 0.2.0 · Unreleased
+
+- Natural timing for untimed drafts, five practice types, normal default synthesis speed, optional plosive and bed treatment, recorded performances and targeted retakes.
+- Offline transcript evidence, contextual word and acoustic cues, a private listening worksheet, voice findings, dictionary support and build history.
+- Non-mock listening now requires a complete build-specific assessment. Delivery checks a private approval receipt. Reassess old work before migration. Keep original workspaces and tooling for archived releases. Catalogue v1 is unchanged.
+
+## 0.1.0 · Initial development
 
 - Local CLI, validated workspaces, editable scripts, offline writer and five original demonstration manifests.
 - Mock timing and ElevenLabs speech adapters, reusable takes, workspace budgets and resumable production.
