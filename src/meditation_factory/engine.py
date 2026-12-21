@@ -102,7 +102,7 @@ class Production:
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.6.0",
+            "engine": "0.7.0",
         }
         if isinstance(self.voice, Recorded):
             self.snapshot["recordings"] = self.voice.records
@@ -444,28 +444,32 @@ class Production:
         )
         return report
 
-    def audit(self, evidence):
+    def audit(self, evidence, comparisons=()):
         self.require("quality checked", "human reviewed", "approved")
         out = self.verified()
         notes, blocked = learning.findings(self)
         stem = out / "voice.wav"
+        report = read(out / "quality.json")
         sheet = quality.assess(
             self.m,
             self.profile,
-            read(out / "quality.json"),
+            report,
             evidence,
             checksum(out / "mobile.mp3"),
             out.name,
             notes,
             stem if stem.exists() else None,
         )
+        comparisons = list(comparisons)
+        quality.cross_check(sheet, comparisons, report["duration_s"])
         sheet.update(watch=notes, rejected_segments=blocked, title=self.m.title)
         save(out / "evidence.json", evidence)
+        save(out / "cross-checks.json", comparisons)
         save(out / "sheet.json", sheet)
         (out / "review.html").write_text(player(sheet), encoding="utf8")
         hashes = {**self.state["hashes"]}
         hashes.pop("assessment.json", None)
-        for name in ("evidence.json", "sheet.json", "review.html"):
+        for name in ("evidence.json", "cross-checks.json", "sheet.json", "review.html"):
             hashes[name] = checksum(out / name)
         self.transition(
             "quality checked", hashes=hashes, audited=True, listener=None, notes=None, approver=None
@@ -495,6 +499,8 @@ class Production:
             sheet["build"] != out.name
             or sheet["audio_sha256"] != checksum(out / "mobile.mp3")
             or digest(read(out / "evidence.json")) != sheet["evidence"]
+            or "cross-checks.json" not in self.state["hashes"]
+            or digest(read(out / "cross-checks.json")) != sheet.get("cross_checks")
         ):
             raise ValueError("Audit does not match this build")
         return sheet

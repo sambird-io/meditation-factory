@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import audio, learning, pacing, recordings
+from . import audio, consistency, learning, pacing, recordings
 from .engine import Production
 from .scripts import Manifest, Slug, draft
 from .workspace import Store, Workspace, read, save
@@ -31,6 +31,10 @@ def parser():
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("init", help="Create a private workspace with free defaults")
     sub.add_parser("list", help="Browse recorded revisions")
+    compare = sub.add_parser(
+        "benchmark", help="Compare local voice-led recordings without a workspace"
+    )
+    compare.add_argument("files", nargs="+", type=Path)
     new = sub.add_parser("new", help="Draft a brief or import paragraphs")
     new.add_argument("slug")
     new.add_argument("brief")
@@ -93,6 +97,13 @@ def parser():
             inputs = cmd.add_mutually_exclusive_group(required=True)
             inputs.add_argument("--evidence", type=Path)
             inputs.add_argument("--model", type=Path)
+            cmd.add_argument(
+                "--cross-check",
+                type=Path,
+                action="append",
+                default=[],
+                help="Additional full-file evidence JSON. Repeat for each cross-check.",
+            )
         if action == "listen":
             cmd.add_argument("--assessment", type=Path)
             cmd.add_argument("--notes", required=True)
@@ -143,8 +154,9 @@ def run_item(p: Production, args):
         case "watch":
             return learning.record(p, args.word, args.notes, args.by, args.reject_segment)
         case "audit":
+            comparisons = [read(path) for path in args.cross_check]
             if args.evidence:
-                return p.audit(read(args.evidence))
+                return p.audit(read(args.evidence), comparisons)
             from .transcribe import transcribe
 
             p.require("quality checked", "human reviewed", "approved")
@@ -154,7 +166,7 @@ def run_item(p: Production, args):
                 )
             except ImportError as exc:
                 raise ValueError("Install the asr extra or supply --evidence") from exc
-            return p.audit(evidence)
+            return p.audit(evidence, comparisons)
         case "listen":
             p.listen(args.by, args.notes, read(args.assessment) if args.assessment else None)
         case "approve":
@@ -167,6 +179,13 @@ def run_item(p: Production, args):
 
 
 def run(args):
+    if args.action == "benchmark":
+        for path in args.files:
+            path = path.resolve(strict=True)
+            result = consistency.benchmark(path)
+            meter = audio._measure("-i", str(path))
+            emit({"file": path.name, **result, **meter})
+        return 0
     root = args.workspace.resolve()
     if args.action == "init":
         path = root / "workspace.json"

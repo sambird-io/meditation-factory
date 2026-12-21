@@ -127,6 +127,14 @@ def production(p, report, generated, before):
         "hiss_reduction_db": p.store.cfg.mastering.hiss_reduction_db,
         "close_mic": p.store.cfg.mastering.close_mic,
         "tail_reduction_db": p.store.cfg.mastering.tail_reduction_db,
+        "voice_compression": p.store.cfg.mastering.voice_compression,
+        "tone_match": p.store.cfg.mastering.tone_match,
+        "voice_range_db": p.store.cfg.mastering.voice_range_db,
+        "consistency": {
+            key: value
+            for key, value in report.get("consistency", {}).get("mobile.mp3", {}).items()
+            if key != "passages"
+        },
         "generated_or_imported": generated,
         "takes": {
             s.id: {"script": digest(s.text), "sha256": p.state["sources"][s.id]["sha256"]}

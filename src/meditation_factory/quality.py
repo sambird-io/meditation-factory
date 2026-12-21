@@ -129,6 +129,44 @@ def _interval(voice, start, end):
     return round(float(10 * np.log10(max(float(power.max()), 1e-12))), 1)
 
 
+def cross_check(sheet, comparisons, duration):
+    """Keep disagreements for contextual replay. Never vote away an apparent error."""
+    words, cues = sheet["words"], sheet["cues"]
+    expected = [w["word"] for w in words]
+    seen = {sheet["evidence"]}
+    for number, data in enumerate(comparisons, 1):
+        _, observed = _evidence(data, sheet["audio_sha256"], duration)
+        key = digest(data)
+        if key in seen:
+            raise ValueError("Duplicate transcription evidence")
+        seen.add(key)
+        last = 0
+        for i, j, _ in _pairs(expected, [text for text, _ in observed]):
+            if i is not None:
+                last = i
+            heard, interval = observed[j] if j is not None else (None, None)
+            prefix = f"Cross-check {number}"
+            if i is None:
+                cues.append(
+                    {
+                        "id": f"c{len(cues) + 1}",
+                        "segment": words[last]["segment"],
+                        "reason": f"{prefix} detected a possible extra word “{heard}”. Replay in context.",
+                        "at_s": interval.start,
+                        "replay_from_s": max(0, interval.start - 2),
+                    }
+                )
+            elif heard != expected[i]:
+                concern = f"heard “{heard}”" if heard else "missed this word"
+                words[i]["flags"].append(f"{prefix} {concern}. Check the whole sentence.")
+    sheet["cross_checks"] = digest(comparisons)
+    sheet["summary"].update(
+        flagged_words=sum(bool(w["flags"]) for w in words),
+        cues=len(cues),
+        cross_checks=len(comparisons),
+    )
+
+
 def _prosody(voice, words):
     """Triage emphasis, never grade a vowel. Low-confidence times remain manual."""
     rate = voice.samplerate
@@ -314,7 +352,8 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
     for note in report.get("pacing", {}).get("cues", []):
         cue(0, None, note)
     for issue in report.get("acoustic_cues", []):
-        cue(issue["at_s"], None, issue["reason"])
+        sid = segments[issue["segment"] - 1].id if "segment" in issue else None
+        cue(issue["at_s"], sid, issue["reason"], passages.get(sid, {}).get("replay_from_s"))
     voice = sf.SoundFile(voice_path) if voice_path else None
     try:
         if voice is not None:

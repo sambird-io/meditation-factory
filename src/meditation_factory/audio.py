@@ -15,7 +15,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
-from . import acoustics, continuity, hiss, proximity
+from . import acoustics, consistency, continuity, hiss, proximity
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -102,6 +102,17 @@ class Mastering(BaseModel):
     max_hiss_dbfs: float | None = Field(default=None, ge=-110, le=-40)
     close_mic: float = Field(default=0, ge=0, le=1)
     tail_reduction_db: float = Field(default=0, ge=0, le=9)
+    voice_compression: float = Field(default=0, ge=0, le=1)
+    tone_match: float = Field(default=0, ge=0, le=1)
+    voice_range_db: list[float] | None = Field(default=None, min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> Self:
+        if self.voice_range_db is not None:
+            low, high = self.voice_range_db
+            if not 0 <= low < high <= 18:
+                raise ValueError("Use an increasing voice range between 0 and 18 dB")
+        return self
 
 
 def _db(value: float) -> float:
@@ -426,7 +437,13 @@ def render(
                     }
                 )
             levels.append(level)
-            takes.append({**continuity.describe(x, cfg.rate), "level_db": level, "source": source})
+            takes.append(
+                {
+                    **continuity.describe(x, cfg.rate),
+                    "level_db": consistency.active_level(x, cfg.rate),
+                    "source": source,
+                }
+            )
             spans.append((stem.tell(), stem.tell() + len(x)))
             stem.write(x)
             samples = round(pause * cfg.rate)
@@ -434,10 +451,14 @@ def render(
                 stem.write(silence[:samples])
                 samples -= min(samples, cfg.rate)
         frames = stem.tell()
+    consistency.balance(voice, spans, takes, cfg, acoustic, issues)
+    finished_levels = [take["level_db"] for take in takes]
+    if max(finished_levels) - min(finished_levels) > cfg.max_spread_db:
+        issues.append("Inconsistent processed narration levels")
     if max(levels) - min(levels) > cfg.max_spread_db:
         issues.append("Inconsistent segment levels")
     bed_db = _bed(layers, cfg, bed, root, spans, frames, float(np.median(levels)))
-    if min(levels) - bed_db < cfg.min_voice_margin_db:
+    if min(min(levels), min(finished_levels)) - bed_db < cfg.min_voice_margin_db:
         issues.append("Ambience may mask narration")
 
     inputs = ["-i", str(voice), "-i", str(bed)]
@@ -484,6 +505,7 @@ def render(
         out, spans, frames, cfg.rate, cfg.max_rest_floor_dbfs, acoustic, issues
     )
     probes = hiss.verify(out, spans, takes, cfg.rate, cfg.max_hiss_dbfs, acoustic, issues)
+    balance = consistency.inspect(out, spans, takes, cfg, acoustic, issues)
     return {
         "passed": not issues,
         "issues": issues,
@@ -495,6 +517,7 @@ def render(
         "acoustic_cues": acoustic,
         "rests": rests,
         "hiss_probes": probes,
+        "consistency": balance,
         "takes": takes,
         "transitions": continuity.compare(takes, spans, cfg.rate),
         "rate": cfg.rate,
