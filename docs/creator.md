@@ -47,6 +47,15 @@ The `qa` output includes `transitions`. For each `listen_for` cue, start playbac
 
 For a batch, append IDs to `estimate`, `review`, `authorize` or `render`. A cap applies **per ID and version**. Run sequentially in a single workspace. A command error stops the batch. Technical failures yield exit 1 and allow other renders to finish. Use `list` to inspect progress. Never bulk-approve final audio.
 
+## When a wash of sound follows the voice
+
+Make a dry sample covering the previous passage and the return. Compare the same section with the bed. In `quality.json`, use `hiss_probes` to see how each short interval changed. The [audio guide](audio.md#hiss-at-the-start-and-end-of-speech) explains the units, limits and controls.
+
+1. Keep the original. Start with `hiss_reduction_db` at zero. Check the quiet part of the take before the first word, after the last word and inside the sentence. A clean middle of a long rest can disguise a noisy entrance.
+2. If the sound follows the voice, compare a treated sample at the same playback level. Increase the reduction only as needed. Check quiet word endings, breaths, unvoiced consonants and the first syllable after a long gap. If the voice loses detail, back off or replace the source. If the bed is responsible, edit the bed instead.
+3. Confirm the result in the full WAV and MP3. A threshold intended for a very sparse arrangement can reject an intentional continuous bed. Choose a limit for the arrangement before the comparison. Keep unmeasured edges on the listening list.
+4. Repeat the complete audit and listening review. A technical pass cannot resolve a report from someone who still hears a problem.
+
 ## Review a return from silence
 
 1. Include the previous passage in a local sample. Check `pacing.passages` for the measured pause, incoming pace and `listen_for` notes. The first passage in an excerpt has no preceding audio.

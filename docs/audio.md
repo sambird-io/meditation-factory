@@ -141,3 +141,32 @@ A floor above −58 dBFS in the master or MP3 prompts listening. A decoded floor
 Compare the source, voice stem, bed, master and decoded MP3 at the same instant. Inspect the next and previous consonants as well as the sound itself. A sharp release can belong to the word. Keep the bypass if attenuation makes the word less clear.
 
 The detector measures millisecond frames before processing. It checks isolated peaks up to eight frames long, plus pairs of peaks up to four frames each with a quiet interval of 7–23 frames. A separate test compares faint peaks with the louder of the two surrounding noise floors. It requires quiet flanks on both sides and at least 13 dB above each flank's median. When enabled, attenuation is 14 dB for the original isolated test, 8 dB for a pair and up to 22 dB for the quiet-floor test. Overlapping candidates receive one treatment. The 3 ms tapers leave the rest of the take untouched. The worksheet requires a reason whether a candidate was treated or left alone.
+
+## Hiss at the start and end of speech
+
+A recording can carry a small amount of broadband noise that starts a fraction of a second before the voice and stops just after it. The listener hears a change each time a new take begins. The longer rest test deliberately leaves space around the edges of recorded clips. This check looks inside those clips, including gaps too short for the rest test.
+
+The factory measures these intervals even when processing is off. To try an isolated narration cleanup, merge the following keys into the existing `mastering` object in a private workspace.
+
+```json
+{
+  "hiss_reduction_db": 12,
+  "max_hiss_dbfs": -85
+}
+```
+
+These are example settings for a sparse arrangement. The first number controls the maximum reduction in dB from 0 to 36. The second is an optional upper limit for the estimated broadband component in **either** finished file, from −110 to −40 dBFS. A more negative limit is stricter. Defaults are zero reduction and no blocking limit. A continuous bed can exceed a quiet-voice limit even when the speech itself is clean.
+
+### How to read the evidence
+
+- `takes[].source.hiss` stores the treatment status, probe locations in 10 ms frames, and any uncertain friction sounds. The processor uses the levelled voice after the earlier click, sibilance and edge treatments. It keeps positions fixed before applying hiss reduction. The input recording remains unchanged.
+- `hiss_probes` reports seconds on the assembled timeline. Compare `before_dbfs` with `after_dbfs` on the narration stem. Compare `bed_dbfs`, `master_dbfs` and `mobile_dbfs` separately. Mastering applies gain, so the stem and delivery levels can differ. Both stereo channels are checked independently and the louder result is retained.
+- Each 10 ms Hann window estimates diffuse energy between 1.5 and 12 kHz from the median spectral power. The reported value is the highest level sustained for at least five frames in any consecutive six. This reduces the influence of a brief tick or narrow birdsong. It cannot identify a source on its own or certify inaudibility.
+- Frames below both −55 dBFS and 40 dB under the clip reference are candidates. A second test catches louder steady broadband sound. Short ambiguous sounds between syllables prompt listening. The check leaves 20 ms beside detected speech. At least 60 ms must remain. With a configured limit, no measurable interval anywhere in a passage fails the gate. A missing entrance or exit prompts replay even when other windows pass.
+- A measurement over the configured limit fails technical QA. Even without a limit, values above −85 dBFS and certain increases in the MP3 prompt listening. Compare recordings using matched intervals and the same arrangement. Build history includes the probe count, the highest final estimate and the requested reduction.
+
+### What the processor changes
+
+Two low-pass filters split the voice into three complementary bands at 320 Hz and 2.3 kHz. The processor estimates a separate background level in each from quiet nonzero frames. It needs roughly 100 ms of usable material, excluding dips shorter than about 50 ms. Insufficient evidence leaves the signal untouched. Extremely quiet sources bypass treatment too.
+
+Smooth gain curves reduce weak background between phrases and return towards unity for speech. Brief look-ahead and hold protect onsets and releases. Strong syllables protect all three bands. The process preserves sample count and digital holds. Compare the bypass for pumping, altered breaths and soft consonants. No gain curve can reliably separate every breath from hiss.

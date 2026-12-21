@@ -46,3 +46,7 @@ The recorded path now supports local excerpts, internal holds, purpose-specific 
 ## Contextual review checkpoint
 
 Regression fixtures now cover a rushed sentence hidden by a comfortable average, a misplaced word, quiet ticks near consonants, sample timing and the difference between a technical pass and current release approval. A private reassembly reused existing takes and checked the full delivery file and each passage separately. See [the comparison](lessons.md#21-december-2026--the-first-sentence-after-silence). Next, compare the return cues and click treatments across more speakers and playback devices. Keep human preference and release approval open until independently recorded.
+
+## Speech transition noise checkpoint
+
+A controlled replay reproduced a reported rise in noise inside the narration clips. Automated fixtures now cover bypass, exact holds, breaths and consonants, short gaps, stereo cancellation, the two finished files and a silent long rest beside a noisy take. The private trial reproduced the same master and MP3 on a second render. See [the listening record](lessons.md#21-december-2026--noise-that-follows-the-voice). Broader calibration and a human listening decision still remain.

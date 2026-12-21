@@ -38,6 +38,8 @@ Open the returned MP3 path at low volume. Expect tones separated by deliberate p
 
 With a prepared recording, [compare a few passages](docs/creator.md#audition-a-few-passages-before-a-full-render) with and without ambience. The [mixing guide](docs/audio.md#finding-the-source-of-static) explains how to trace noise, keep breaths intact and check the quiet parts of a finished file.
 
+If you hear a rush as the narrator starts or stops, [check the quiet edges](docs/audio.md#hiss-at-the-start-and-end-of-speech). Every render measures short quiet intervals inside the narration and rechecks the same times in the bed, master and decoded MP3. Voice cleanup and a blocking noise limit are separate options.
+
 ## Make your own
 
 ```sh

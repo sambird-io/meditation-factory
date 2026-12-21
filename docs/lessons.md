@@ -52,3 +52,13 @@ Two local timing trials used the same performance. The longer holds sounded disc
 Faint ticks were present in the voice while the bed was silent. Compare peaks over a few milliseconds as well as sustained noise over a rest. Keep nearby breath and consonant releases audible. Check both the untreated source and the final encoding.
 
 A complete transcript matched every word, yet one word landed in the preceding passage. That timing made the next spoken sound appear to be noise in a pause. Isolating the passage recovered the word in context. Preserve the original evidence and prompt a listener at the expected passage before drawing conclusions from a gap.
+
+## 21 December 2026 · Noise that follows the voice
+
+A listener heard hiss when speech began and ended even though the long rests passed. In an isolated narration replay the background started in the quiet lead-in and continued after the final spoken sound. The same change was present in the lossless master and MP3 where the ambience was silent.
+
+A private comparison held all 11 prepared takes, frame positions and the complete stereo ambience stem fixed. A detailed spectral treatment removed audible fragments of the voice in the difference signal. A smoother three-band treatment preserved more speech detail. At a trial limit of −85 dBFS, 36 of 37 matched intervals in the original exceeded the limit in at least one finished file. The treated mix had no exceedances. The median estimated broadband level in the MP3 moved from −78.6 to −112.4 dBFS. This result describes those intervals and the specific mix. One entrance was too short for the sustained test.
+
+The first detector also interpreted four instances of the initial consonant in words such as “feet” as noise. Replaying the surrounding words made their role clear. Keep short ambiguous sounds between strong syllables on the listening worksheet. Do not suppress a consonant to improve a score.
+
+For the next comparison, include breathy speakers, intentional room tone, continuous beds and listening on the target device. The speaker and the listener's playback system can both affect whether a transition is distracting. There is no independent listener sign-off on the trial.

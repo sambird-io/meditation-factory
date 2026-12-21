@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.4.0 · Unreleased
+## 0.5.0 · Unreleased
+
+- Check for hiss directly before and after speech and in short pauses within takes. Trace each measurement through the ambience, master and decoded MP3. Record the loudest result in the build history.
+- Add optional three-band noise reduction and an independent final-file threshold. Flag brief sounds that could be consonants for contextual listening.
+- Rebuild and reassess older mixes in a new revision. The public catalogue remains at v1.
+
+## 0.4.0 · Development checkpoint
 
 - Measure local pace in samples and full renders. Replay long returns from the preceding phrase and flag quick sentences inside otherwise comfortable passages.
 - Check for faint and paired ticks in quiet narration. Keep treatment optional and require a listening decision on every candidate.

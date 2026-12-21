@@ -110,3 +110,9 @@ The render and sample paths share a timing summary. Each passage gets its own me
 The render report describes the instant of rendering. `Production.qa()` checks the current build hashes, verifies any audit against the recording and current voice findings, and validates any real listening assessment. A new audit clears listening and approval. The CLI can require approval for a handoff without modifying state. The existing publication and sync checks still apply.
 
 The engine version advances the input snapshot. Keep archived workspaces with their original engine. Matching speech cache entries remain reusable, but changed processing or timing needs a fresh render, transcript audit, listening assessment and approval. The workspace and public catalogue formats remain at v1.
+
+## 0.5 short noise measurements
+
+`hiss.prepare` finds quiet intervals on each levelled clip before optional reduction. This keeps the bypass and treatment comparable. `hiss.verify` maps the same frame offsets onto the assembled bed, master and decoded MP3. It runs in both the sample and full render paths. Long inserted rests still have a separate test. The audit includes ambiguous consonants and treatment decisions. Production history records the peak measured result, number of intervals and requested reduction.
+
+The engine revision and new mastering fields change the snapshot. Defaults preserve the bypass waveform. Earlier workspaces can be opened without specifying the new controls. Keep older releases with their original tooling. Reuse matching speech, render a new build and repeat the listening review. The public catalogue stays at v1.
