@@ -56,6 +56,12 @@ Make a dry sample covering the previous passage and the return. Compare the same
 3. Confirm the result in the full WAV and MP3. A threshold intended for a very sparse arrangement can reject an intentional continuous bed. Choose a limit for the arrangement before the comparison. Keep unmeasured edges on the listening list.
 4. Repeat the complete audit and listening review. A technical pass cannot resolve a report from someone who still hears a problem.
 
+## When the voice sounds far away
+
+1. Make a [dry sample](#audition-a-few-passages-before-a-full-render) with both voice controls at zero. Include a breath, a soft ending and a return from silence. Compare the unprocessed take at a similar playback level. If the impression appears only with the bed, adjust its balance or placement first.
+2. Keep the same take, pauses and noise settings. Try [each voice control](audio.md#bringing-a-distant-voice-closer) separately. Listen for warmth on vowels and for a natural end to quiet words. If the narrator sounds thin, breathless or cut off, reduce the treatment.
+3. Alternate the original and preferred versions at matched loudness. Check the full mix on the intended device. Reject a change that draws attention to the processing. Record a human decision for each passage and repeat the full review before release.
+
 ## Review a return from silence
 
 1. Include the previous passage in a local sample. Check `pacing.passages` for the measured pause, incoming pace and `listen_for` notes. The first passage in an excerpt has no preceding audio.

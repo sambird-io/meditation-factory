@@ -50,3 +50,7 @@ Regression fixtures now cover a rushed sentence hidden by a comfortable average,
 ## Speech transition noise checkpoint
 
 A controlled replay reproduced a reported rise in noise inside the narration clips. Automated fixtures now cover bypass, exact holds, breaths and consonants, short gaps, stereo cancellation, the two finished files and a silent long rest beside a noisy take. The private trial reproduced the same master and MP3 on a second render. See [the listening record](lessons.md#21-december-2026--noise-that-follows-the-voice). Broader calibration and a human listening decision still remain.
+
+## Voice distance checkpoint
+
+The [voice comparison](audio.md#bringing-a-distant-voice-closer) separates tone and level changes from the reduction of fading sound. Tests cover bypass, decay, steady vowels, breath level, digital holds, invalid settings, failed processing and finished-file noise checks. The private trial reused all takes, compared dry and mixed versions and repeated the word checks on the full MP3 and individual passages. Next, collect a human preference at matched volume and compare more narrators before considering any change to the defaults.

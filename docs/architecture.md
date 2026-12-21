@@ -116,3 +116,9 @@ The engine version advances the input snapshot. Keep archived workspaces with th
 `hiss.prepare` finds quiet intervals on each levelled clip before optional reduction. This keeps the bypass and treatment comparable. `hiss.verify` maps the same frame offsets onto the assembled bed, master and decoded MP3. It runs in both the sample and full render paths. Long inserted rests still have a separate test. The audit includes ambiguous consonants and treatment decisions. Production history records the peak measured result, number of intervals and requested reduction.
 
 The engine revision and new mastering fields change the snapshot. Defaults preserve the bypass waveform. Earlier workspaces can be opened without specifying the new controls. Keep older releases with their original tooling. Reuse matching speech, render a new build and repeat the listening review. The public catalogue stays at v1.
+
+## 0.6 narration distance
+
+The shared sample and render path calls `proximity.process` on each mono take after `hiss.prepare` and before assembling the narration and mixing the bed. The processor has no access to the background audio or adjacent takes. Both controls default to zero. The renderer checks each treated take, records the result in `takes[].source.proximity` and adds a listening cue. Final noise checks still use the original probe positions. Production history retains both settings.
+
+The engine revision and mastering settings participate in the build snapshot. Older workspaces load with the controls disabled. Reuse matching speech, make a fresh build and repeat the audit, listening review and approval. Keep existing releases with their original tooling. The public catalogue stays at v1.

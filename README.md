@@ -40,6 +40,8 @@ With a prepared recording, [compare a few passages](docs/creator.md#audition-a-f
 
 If you hear a rush as the narrator starts or stops, [check the quiet edges](docs/audio.md#hiss-at-the-start-and-end-of-speech). Every render measures short quiet intervals inside the narration and rechecks the same times in the bed, master and decoded MP3. Voice cleanup and a blocking noise limit are separate options.
 
+If a voice still sounds distant with the bed muted, [compare a closer voice](docs/audio.md#bringing-a-distant-voice-closer). Two optional controls let you change the tone and reduce the sound that lingers after a syllable. Both default to zero.
+
 ## Make your own
 
 ```sh

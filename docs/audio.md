@@ -160,7 +160,7 @@ These are example settings for a sparse arrangement. The first number controls t
 ### How to read the evidence
 
 - `takes[].source.hiss` stores the treatment status, probe locations in 10 ms frames, and any uncertain friction sounds. The processor uses the levelled voice after the earlier click, sibilance and edge treatments. It keeps positions fixed before applying hiss reduction. The input recording remains unchanged.
-- `hiss_probes` reports seconds on the assembled timeline. Compare `before_dbfs` with `after_dbfs` on the narration stem. Compare `bed_dbfs`, `master_dbfs` and `mobile_dbfs` separately. Mastering applies gain, so the stem and delivery levels can differ. Both stereo channels are checked independently and the louder result is retained.
+- `hiss_probes` reports seconds on the assembled timeline. Compare `before_dbfs` with `after_dbfs` immediately around hiss reduction, before any close-mic treatment. Compare `bed_dbfs`, `master_dbfs` and `mobile_dbfs` separately. The master and decoded MP3 include all enabled processing. Both stereo channels are checked independently and the louder result is retained.
 - Each 10 ms Hann window estimates diffuse energy between 1.5 and 12 kHz from the median spectral power. The reported value is the highest level sustained for at least five frames in any consecutive six. This reduces the influence of a brief tick or narrow birdsong. It cannot identify a source on its own or certify inaudibility.
 - Frames below both −55 dBFS and 40 dB under the clip reference are candidates. A second test catches louder steady broadband sound. Short ambiguous sounds between syllables prompt listening. The check leaves 20 ms beside detected speech. At least 60 ms must remain. With a configured limit, no measurable interval anywhere in a passage fails the gate. A missing entrance or exit prompts replay even when other windows pass.
 - A measurement over the configured limit fails technical QA. Even without a limit, values above −85 dBFS and certain increases in the MP3 prompt listening. Compare recordings using matched intervals and the same arrangement. Build history includes the probe count, the highest final estimate and the requested reduction.
@@ -170,3 +170,25 @@ These are example settings for a sparse arrangement. The first number controls t
 Two low-pass filters split the voice into three complementary bands at 320 Hz and 2.3 kHz. The processor estimates a separate background level in each from quiet nonzero frames. It needs roughly 100 ms of usable material, excluding dips shorter than about 50 ms. Insufficient evidence leaves the signal untouched. Extremely quiet sources bypass treatment too.
 
 Smooth gain curves reduce weak background between phrases and return towards unity for speech. Brief look-ahead and hold protect onsets and releases. Strong syllables protect all three bands. The process preserves sample count and digital holds. Compare the bypass for pumping, altered breaths and soft consonants. No gain curve can reliably separate every breath from hiss.
+
+## Bringing a distant voice closer
+
+Listen to the same passage without ambience first. A hollow sound can be present in the original recording. Decide whether you hear it during the vowel, in the sound that lingers afterwards, or both. Keep the original for comparison.
+
+Merge the following example into the `mastering` object in the private workspace. Start with both values at zero and change one at a time.
+
+```json
+{
+  "close_mic": 0.6,
+  "tail_reduction_db": 4
+}
+```
+
+- `close_mic` ranges from 0 to 1. Broad filters ease resonance around 250 and 510 Hz, bring articulation forward near 2.4 kHz and soften the upper treble. Gentle level changes follow the syllables. The processor blends in less of this treatment near the noise floor and where little low or mid frequency energy is present, to protect airy breaths and consonants.
+- `tail_reduction_db` ranges from 0 to 9 dB. It limits how much the processor can reduce fading energy in each frequency band. The processor compares ten bands with a smoothed envelope delayed by about 36 ms. It favours quieter, falling sounds and gives the highest bands less weight. Smoothing across frequency and time helps avoid audible changes in tone.
+
+The processor runs on centred narration after hiss reduction. It preserves the sample count and digital holds. It adds no artificial room, breaths or delays. With both values at zero, the samples pass through unchanged.
+
+Check `takes[].source.proximity` for the settings, applied gain correction, measured level change and peak on a treated take. A change of more than 1 dB in the take level, clipping or a large sample jump fails the technical check. Compare loudness again on the final files. Each treated passage prompts a listening decision.
+
+Fading energy can belong to the voice itself. These controls cannot measure the room or recover a different performance. Listen for missing word endings, exaggerated breaths, brittle consonants and a voice that changes distance between phrases. Keep the lighter setting when the difference is uncertain. If the source still distracts, consider a different take.

@@ -62,3 +62,11 @@ A private comparison held all 11 prepared takes, frame positions and the complet
 The first detector also interpreted four instances of the initial consonant in words such as “feet” as noise. Replaying the surrounding words made their role clear. Keep short ambiguous sounds between strong syllables on the listening worksheet. Do not suppress a consonant to improve a score.
 
 For the next comparison, include breathy speakers, intentional room tone, continuous beds and listening on the target device. The speaker and the listener's playback system can both affect whether a transition is distracting. There is no independent listener sign-off on the trial.
+
+## 21 December 2026 · Perceived voice distance
+
+A voice could sound hollow in a quiet passage even after passing the noise checks. The impression was audible in the isolated take. The comparison held the 11 takes, pauses, stereo ambience and integrated MP3 loudness fixed. Listen separately to a vowel, its ending and the first words after a long gap.
+
+In this trial the combination of a small tonal change and lower energy after syllables sounded closer than changing tone alone. Further reduction risked losing soft endings. The first level adjustment raised a simulated breath by about 3.5 dB. Reducing the blend on airy sounds kept the change below 2 dB in the fixture at both supported rates. Keep a real breath and quiet consonants in the listening comparison.
+
+All 37 measurable noise intervals passed the same trial limit. A pitch estimate at one return moved just across the listening threshold. Keep the cue and replay the whole phrase before considering a retake. These results describe one comparison. A listener still needs to judge warmth, distance and comfort on the target device.

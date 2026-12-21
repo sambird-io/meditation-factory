@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.5.0 · Unreleased
+## 0.6.0 · Unreleased
+
+- Add optional voice shaping and decay reduction to samples and full renders. Keep both off by default.
+- Record the settings in production history. Check peaks and level changes after processing and prompt listeners to compare each treated passage with the source.
+- Reuse matching speech and collect fresh review evidence for the new mix. The public catalogue remains at v1.
+
+## 0.5.0 · Development checkpoint
 
 - Check for hiss directly before and after speech and in short pauses within takes. Trace each measurement through the ambience, master and decoded MP3. Record the loudest result in the build history.
 - Add optional three-band noise reduction and an independent final-file threshold. Flag brief sounds that could be consonants for contextual listening.
