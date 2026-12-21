@@ -102,3 +102,11 @@ Prepared recordings retain source hashes, editor-selected windows, internal hold
 The local sample command uses the prepared clips and timing plan for an inclusive range. It writes a separate report, stems and encodings beneath private storage in `samples/<id>/v<n>/<revision>/<sample>/`. It cannot advance production state. The main renderer passes source, transition and rest cues through the existing build-bound word sheet. A configured background limit can fail the technical gate before review.
 
 The new engine version opens a fresh revision for old inputs. Keep the original engine and workspace with an archived build. Reuse cached speech where the synthesis key matches, then rebuild and reassess. Never copy a listening assessment to a new mix. The workspace schema remains at 1 and the public catalogue is unchanged. Earlier clients cannot read new optional input fields.
+
+## 0.4 review status and replay
+
+The render and sample paths share a timing summary. Each passage gets its own measured onset, ending, incoming rest, rate and replay position. The audit adds sentence checks from the encoded file and puts the combined findings on the build-specific worksheet. Retain the recogniser's original times for investigation even when the player uses the expected passage for replay.
+
+The render report describes the instant of rendering. `Production.qa()` checks the current build hashes, verifies any audit against the recording and current voice findings, and validates any real listening assessment. A new audit clears listening and approval. The CLI can require approval for a handoff without modifying state. The existing publication and sync checks still apply.
+
+The engine version advances the input snapshot. Keep archived workspaces with their original engine. Matching speech cache entries remain reusable, but changed processing or timing needs a fresh render, transcript audit, listening assessment and approval. The workspace and public catalogue formats remain at v1.

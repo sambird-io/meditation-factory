@@ -42,6 +42,10 @@ The following thresholds are starting points for listening, based on a single na
 | tone | The 1.4–4 kHz share of energy below 4 kHz changes by at least 5 dB | Has the voice moved closer or become muffled? |
 | level | Active levels after gain correction differ by at least 3 dB | Is the return startling or hard to hear? |
 | repeated gap | Three or more gaps of at least four seconds fall within a 0.4 s range | Do these instructions call for equally long rests? |
+| return | Measured gap reaches the purpose's practice pause, allowing 80 ms for frame boundaries | Does the first phrase come in too quickly or forcefully? |
+| brisk passage or sentence | At least seven English words and over 110% of the purpose's upper pace guide | Are the words clear and connected, including the end of the thought? |
+
+The last two cues come from `pacing.passages` and the full word audit. Rates include pauses inside the measured span. Passage timing uses signal edges. For multi-sentence passages the audit also estimates individual rates from matching words, extending outer boundaries to include the measured onset or release. Treat recognition timing as approximate. Missing, displaced and unreliable boundaries require manual attention. The audit skips affected word measurements and adjacent gap estimates so that a misplaced word cannot turn speech into a breath alarm. Recheck the original in context.
 
 Pitch uses normalised autocorrelation on strong frames in a 65–350 Hz search range. Insufficient periodic evidence gives a null reading. Whisper, unusual registers and harmonics can defeat this estimate. Different vowels and consonants can change the tone cue. These measures summarise whole takes and may miss a change within a passage. A cue never retunes audio, changes a pause or grants listening approval.
 
@@ -120,7 +124,7 @@ The speech processor runs on a copy. Compare each treatment against its bypass.
 
 | Control | Behaviour |
 | --- | --- |
-| `soften_clicks` | Off by default. Inspect isolated excursions up to about 8 ms with quiet flanks and at least 13 dB of contrast. Optionally attenuate 14 dB with a short taper. Hard sample jumps remain failures even after attenuation. |
+| `soften_clicks` | Off by default. Measure isolated impulses, nearby pairs and faint peaks in deep rests. If enabled, use short tapered reductions up to 22 dB. Hard sample jumps remain failures even after attenuation. |
 | `deess_db` | Default zero, maximum 5 dB. Reduce a dominant high band above 4.5 kHz during short bursts. Listen for softened consonants or a lisp. The strongest event per passage appears on the worksheet. All detected events are listed under `takes[].source.sibilants`. |
 | `level_match` | Default 1 applies the original correction towards −23 dBFS, limited to 4 dB. A smaller fraction preserves more of a single performance’s dynamics. Zero leaves the supplied relative levels intact. The final loudness and spread checks still apply. |
 
@@ -131,3 +135,9 @@ The speech processor runs on a copy. Compare each treatment against its bypass.
 `rests` covers each **inserted** gap of at least 0.9 s, including the tail. Exclude 200 ms at both ends and analyse complete 100 ms windows using the louder channel. Compare `floor_dbfs` (20th percentile) with `p95_dbfs` for bed, master and decoded MP3. Bed readings precede mastering gain. The calculation bottoms out at −140 dBFS. A sparse event can have a low floor and an audible peak.
 
 A floor above −58 dBFS in the master or MP3 prompts listening. A decoded floor above −80 dBFS and more than 6 dB above the master also prompts listening. An optional `max_rest_floor_dbfs` from −100 to −30 blocks builds when either delivery exceeds it. Leave this unset for intentional continuous backgrounds unless you have a suitable limit. It cannot identify a hiss under speech, certify a quiet listening environment or distinguish ambience from noise. The thresholds are local production choices. Confirm on headphones and a phone.
+
+### Check a possible click
+
+Compare the source, voice stem, bed, master and decoded MP3 at the same instant. Inspect the next and previous consonants as well as the sound itself. A sharp release can belong to the word. Keep the bypass if attenuation makes the word less clear.
+
+The detector measures millisecond frames before processing. It checks isolated peaks up to eight frames long, plus pairs of peaks up to four frames each with a quiet interval of 7–23 frames. A separate test compares faint peaks with the louder of the two surrounding noise floors. It requires quiet flanks on both sides and at least 13 dB above each flank's median. When enabled, attenuation is 14 dB for the original isolated test, 8 dB for a pair and up to 22 dB for the quiet-floor test. Overlapping candidates receive one treatment. The 3 ms tapers leave the rest of the take untouched. The worksheet requires a reason whether a candidate was treated or left alone.

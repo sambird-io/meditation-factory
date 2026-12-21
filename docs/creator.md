@@ -47,6 +47,17 @@ The `qa` output includes `transitions`. For each `listen_for` cue, start playbac
 
 For a batch, append IDs to `estimate`, `review`, `authorize` or `render`. A cap applies **per ID and version**. Run sequentially in a single workspace. A command error stops the batch. Technical failures yield exit 1 and allow other renders to finish. Use `list` to inspect progress. Never bulk-approve final audio.
 
+## Review a return from silence
+
+1. Include the previous passage in a local sample. Check `pacing.passages` for the measured pause, incoming pace and `listen_for` notes. The first passage in an excerpt has no preceding audio.
+2. After a complete render, run `audit`. In the worksheet choose the return cue. Replay starts up to two seconds before the previous phrase ends. Listen through the entire gap and the following sentence. Does the guide sound as close and as patient as before?
+3. Compare with the dry voice. If words run together, try a different connected reading. If a phrase needs room, use a hold in an existing quiet interval and compare both versions at matched volume. A longer pause elsewhere can make a rate look better while leaving the same hurried words.
+4. After any edit, rebuild and audit the complete MP3. Check every word and cue. Leave distracting or uncertain delivery unresolved until a listener verifies the correction.
+
+`qa` verifies the files even when the technical gate failed. The legacy `passed` field describes the render only. Use `technical_passed`, `audited`, `human_review_required` and `release_approved` to distinguish the stages. After an audit, `pending_listening_decisions` counts **all** words and cues until a complete assessment is accepted. Flag counts remain visible for comparison.
+
+Run `meditate -w "$studio" qa morning --require-approval` before a release handoff. Exit 0 means current approval, 1 means the check failed and 2 means an error such as stale evidence or a checksum mismatch. Mock or sandbox output cannot satisfy this check. Publication still verifies rights and package integrity separately.
+
 ## First licensed reference
 
 1. Copy `examples/demo/a-gentle-start.json` into a private workspace. Review the script, rights and safety first. Audition an authorised British voice. Check service retention, rate, terms and availability of PCM. Agree a budget before proceeding.

@@ -42,3 +42,13 @@ In a private trial, six rests in the previous mix exceeded a provisional −62 d
 Six short readings compared two stability settings on one speech model and a second model at its defaults. The second model changed the grouping of words more than adjusting stability in the first pair of trials. It also ran through some questions too quickly. In the assembled trial, extending existing quiet windows and comparing alternative endings brought the estimated phrase rate from 189 to 176 words per minute. No voiced samples were stretched. This rate counts pauses within clips and depends on segmentation.
 
 Against the [professional examples](#professional-comparison), listen particularly to how long a guide waits after an open question, how lightly an alternative is introduced and whether the next invitation sounds connected. Some generated examples still sound rehearsed. Keep a retake only after comparing its neighbouring sentences and listening to the full mix. Different models and settings move together in the second comparison, and there is no independent human preference result yet.
+
+## 21 December 2026 · The first sentence after silence
+
+A private trial passed the meters at 174 words per minute within passages. After almost ten seconds of quiet, the next passage measured 179. Its first sentence was closer to 226 by alignment. A pause between sentences had hidden the contrast. Two shorter closing passages were each above 200. Replay from the previous thought and check the return before looking at the average.
+
+Two local timing trials used the same performance. The longer holds sounded disconnected in an assisted comparison. A lighter edit reused the performance and adjusted only quiet intervals. The closing passages measured about 181 and 185 words per minute. Faster sentences remained on the worksheet. These estimates depend on where the recogniser placed word edges. No independent listening preference has been established.
+
+Faint ticks were present in the voice while the bed was silent. Compare peaks over a few milliseconds as well as sustained noise over a rest. Keep nearby breath and consonant releases audible. Check both the untreated source and the final encoding.
+
+A complete transcript matched every word, yet one word landed in the preceding passage. That timing made the next spoken sound appear to be noise in a pause. Isolating the passage recovered the word in context. Preserve the original evidence and prompt a listener at the expected passage before drawing conclusions from a gap.

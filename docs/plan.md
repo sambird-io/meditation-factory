@@ -42,3 +42,7 @@ Resume with the creator guide, test suite and the first outstanding gate. Record
 ## Quiet-passage checkpoint
 
 The recorded path now supports local excerpts, internal holds, purpose-specific rests, optional click and sibilance treatment and timed file events. Tests cover isolated impulses, protected consonants and breaths, active edges, stereo phase cancellation, source edits, rejected cuts, background limits, timing and sample isolation. A private paired audition exercised full reassembly, fresh word evidence and negative export checks. Human device review, calibration on more speakers and independent listener preference remain open. See [the listening record](lessons.md#20-december-2026--listening-in-the-gaps).
+
+## Contextual review checkpoint
+
+Regression fixtures now cover a rushed sentence hidden by a comfortable average, a misplaced word, quiet ticks near consonants, sample timing and the difference between a technical pass and current release approval. A private reassembly reused existing takes and checked the full delivery file and each passage separately. See [the comparison](lessons.md#21-december-2026--the-first-sentence-after-silence). Next, compare the return cues and click treatments across more speakers and playback devices. Keep human preference and release approval open until independently recorded.

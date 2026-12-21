@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.3.0 · Unreleased
+## 0.4.0 · Unreleased
+
+- Measure local pace in samples and full renders. Replay long returns from the preceding phrase and flag quick sentences inside otherwise comfortable passages.
+- Check for faint and paired ticks in quiet narration. Keep treatment optional and require a listening decision on every candidate.
+- Preserve displaced word timestamps for review and exclude them from acoustic measurements. Verify current listening and approval status with `qa`. Add `qa --require-approval` for automated handoffs.
+- Rebuild with the new engine revision and collect fresh evidence. The public catalogue stays at v1.
+
+## 0.3.0 · Development checkpoint
 
 - Audition recorded passages locally without generating speech or entering a review decision.
 - Add short holds inside quiet source intervals, a lead-in and purpose-specific pauses. Use optional click attenuation, high-band control and partial level matching.
