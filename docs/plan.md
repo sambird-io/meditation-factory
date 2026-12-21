@@ -54,3 +54,7 @@ A controlled replay reproduced a reported rise in noise inside the narration cli
 ## Voice distance checkpoint
 
 The [voice comparison](audio.md#bringing-a-distant-voice-closer) separates tone and level changes from the reduction of fading sound. Tests cover bypass, decay, steady vowels, breath level, digital holds, invalid settings, failed processing and finished-file noise checks. The private trial reused all takes, compared dry and mixed versions and repeated the word checks on the full MP3 and individual passages. Next, collect a human preference at matched volume and compare more narrators before considering any change to the defaults.
+
+## Finished speech checkpoint
+
+A [six-recording comparison](lessons.md#comparing-finished-speech) exposed differences that whole-session loudness and word accuracy missed. The new checks cover both excessive swings and excessive levelling, changes following processing, gradual drift and stretches of three passages. Regression tests use synthetic signals and verify that an additional transcript cannot silently clear an apparent error. The remaining release work is independent listening at matched levels on real playback devices, followed by a decision on the appropriate catalogue playback level. Test more voices and arrangements before generalising the provisional limits.

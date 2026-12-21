@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.6.0 · Unreleased
+## 0.7.0 · Unreleased
+
+- Add `meditate benchmark` for local comparisons. Measure dynamics on the narration, WAV master and decoded MP3. Check changes across neighbouring passages and relative to the entire session.
+- Add optional passage-specific compression, limited tone matching and minimum and maximum voice range checks. Report actual processed take levels and check the finished files against the spread limit.
+- Accept additional full-track transcriptions with `audit --cross-check`. Carry disagreements into review and verify all evidence against the build. Rebuild and audit with fresh evidence. The public catalogue remains at v1.
+
+## 0.6.0 · Development checkpoint
 
 - Add optional voice shaping and decay reduction to samples and full renders. Keep both off by default.
 - Record the settings in production history. Check peaks and level changes after processing and prompt listeners to compare each treated passage with the source.

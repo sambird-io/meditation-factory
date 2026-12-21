@@ -122,3 +122,11 @@ The engine revision and new mastering fields change the snapshot. Defaults prese
 The shared sample and render path calls `proximity.process` on each mono take after `hiss.prepare` and before assembling the narration and mixing the bed. The processor has no access to the background audio or adjacent takes. Both controls default to zero. The renderer checks each treated take, records the result in `takes[].source.proximity` and adds a listening cue. Final noise checks still use the original probe positions. Production history retains both settings.
 
 The engine revision and mastering settings participate in the build snapshot. Older workspaces load with the controls disabled. Reuse matching speech, make a fresh build and repeat the audit, listening review and approval. Keep existing releases with their original tooling. The public catalogue stays at v1.
+
+## 0.7 finished speech and audit evidence
+
+The renderer keeps the bed reference stable. The optional balancing pass reads each take from the private float stem, computes a median from the eligible takes and writes back only the treated spans. Memory use follows individual takes and the compact frame measurements. It remeasures the treated take before checking transitions. Both samples and full builds decode the delivery files again and measure dynamics, local drift and level spread. The read-only `benchmark` command uses the same frame measurements and loudness meter on local files.
+
+Build history includes the requested controls and decoded MP3 summary. Optional additional evidence goes into private `cross-checks.json`. Each pass must refer to the same MP3. Its digest as part of the evidence set is bound to the worksheet and checked before listening or approval. Reference recordings and this evidence stay out of public packages.
+
+New controls default to bypass. The engine snapshot changes, so reuse matching cached speech and repeat rendering, audit and review. Strong differences in the finished files can now fail an existing spread limit. Preserve older releases with the tooling used for their approval. The public catalogue remains at v1.

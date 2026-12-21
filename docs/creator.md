@@ -193,3 +193,17 @@ Use original file seconds throughout. Each hold gives the start and end of a qui
 The two samples apply the same voice treatment. The dry sample mutes ambience. Compare treatment settings by changing one value and sampling again. Listen at matched loudness, compare the joins, and allow time to carry out the instruction. A sample has its own mastering gain and fades. Continuous layers restart locally and only placements anchored to the selected passages are included. Widen the selection if an event extends beyond its bounds.
 
 Samples use existing recorded files only. No speech request, cost reservation, state transition or publication is possible through this command. Output lives in the private samples folder. After choosing a version, use the normal script review, authorisation, full render, fresh audit and human review. See the [noise report](audio.md#how-to-read-the-noise-report) before accepting a technical pass.
+
+## Compare with a reference practice
+
+Pick a voice-led recording you have permission to analyse. Run the [local comparison](audio.md#checking-voice-consistency) on the full files. At the same perceived volume, alternate an opening, a question, a return after silence and a closing thought. Compare the original, the dry revision and the delivery MP3. Cover the labels if possible. Check the whole experience afterwards.
+
+Listen on headphones and the intended phone speaker. Ask whether you can follow the invitation without adjusting volume, whether the person feels equally close on each return and whether you would choose to listen again. Log any distracting word or shift with a time and a reason. Keep an expressive change when it serves the instruction. If the issue is in the performance, review the original take before increasing compression.
+
+## Cross-check the transcript
+
+```sh
+meditate -w "$studio" audit session --evidence primary.json --cross-check alternate.json
+```
+
+Use full-file evidence for the exact same delivery MP3. Repeat `--cross-check` for another pass. Different models and silence settings can produce different errors. The primary evidence supplies the timestamps and match count. Other passes add flags for changed or missing words and replay cues for possible extras. None can dismiss a concern from another pass. Listen across the word and both sides of the pause. Include a reason for every flagged word and cue. Repeating the audit replaces its evidence and clears listening and approval, so supply the complete set together.

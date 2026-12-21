@@ -70,3 +70,28 @@ A voice could sound hollow in a quiet passage even after passing the noise check
 In this trial the combination of a small tonal change and lower energy after syllables sounded closer than changing tone alone. Further reduction risked losing soft endings. The first level adjustment raised a simulated breath by about 3.5 dB. Reducing the blend on airy sounds kept the change below 2 dB in the fixture at both supported rates. Keep a real breath and quiet consonants in the listening comparison.
 
 All 37 measurable noise intervals passed the same trial limit. A pitch estimate at one return moved just across the listening threshold. Keep the cue and replay the whole phrase before considering a retake. These results describe one comparison. A listener still needs to judge warmth, distance and comfort on the target device.
+
+## Comparing finished speech
+
+The factory's [local meter](audio.md#checking-voice-consistency) measured six complete, voice-led recordings. Listening covered excerpts at the opening, middle and end. Two further Headspace recordings were checked after the initial comparison of Basics and the three earlier references. These are measurements of the linked recordings, rounded here to 0.1 dB. No publisher supplied these as acceptance limits.
+
+| Recording | 40 ms voice range (dB) | 400 ms phrase range (dB) | Integrated LUFS |
+| --- | ---: | ---: | ---: |
+| [Headspace · Basics, session 1](https://www.headspace.com/meditation/basic-meditation) | 10.3 | 9.8 | −22.9 |
+| [Headspace · Meditation for Stress](https://www.headspace.com/meditation/calming-meditation) | 9.8 | 9.8 | −26.1 |
+| [Headspace · Work meditation, five-minute audio](https://www.headspace.com/meditation/work-meditation) | 9.4 | 10.0 | −24.1 |
+| [UCLA Mindful · Body and Sound](https://www.uclahealth.org/uclamindful/guided-meditations) | 9.3 | 8.3 | −24.3 |
+| [Vidyamala Burch · Tension Release](https://sparc.bradfordhospitals.nhs.uk/resources/meditation-and-relaxation/) | 10.6 | 9.0 | −23.9 |
+| [Peter Morgan · Three minute breathing](https://sparc.bradfordhospitals.nhs.uk/resources/meditation-and-relaxation/) | 8.9 | 8.3 | −28.5 |
+
+The Headspace examples allowed pronounced changes of pace and softer returns without making the narrator sound further away. The UCLA recording preserved quiet breaths. The last two recordings used quite different amounts of silence. Bells, channel count, mastering, accent, selection of words and the number of recordings by one guide limit comparisons. Integrated loudness here describes these source files. In-app gain and listener volume are unknown.
+
+[Insight Timer's recording advice](https://help.insighttimer.com/support/solutions/articles/67000664783-recording-tips) informed checks for microphone distance, light compression, retained vocal character and real-device replay. [Calm's short practices](https://www.calm.com/blog/essentials) and [Meditopia's explanation of guidance](https://meditopia.com/en/meditation/guided-meditation) informed the editorial question of whether someone following a cue for the first time can act before the next one. These three sources contributed guidance only. Their audio is outside the measured set.
+
+### What changed in the trial
+
+An earlier private MP3 passed loudness and noise checks but measured 12.92 dB of voice range and 10.45 dB of phrase range. A provisional 8–11.5 dB voice range was chosen before rendering the candidates. Equal compression throughout the recording brought the voice range to 10.56 dB but left the final three passages at 12.33 dB. A second pass varied compression with the original dynamics of each passage. It measured 10.13 dB and 8.62 dB respectively across the whole MP3. All takes, ambient samples, pause positions and integrated MP3 loudness were unchanged.
+
+The revised MP3 still measured −16.3 LUFS, louder than the reference files. A separate −24.1 LUFS trial kept exactly the same stems and gave the same range measurements. Compare loudness separately before choosing a catalogue level. A shift in tone can still come from a vowel or an emotional choice. Recheck the audible effect of corrections even if every reading is within bounds.
+
+The primary transcription matched the entire script. Two additional passes using a smaller model disagreed with it at quiet word endings. The isolated passages matched. Carry each disagreement forward for contextual listening. No human preference or approval was inferred from these checks.

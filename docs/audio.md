@@ -192,3 +192,42 @@ The processor runs on centred narration after hiss reduction. It preserves the s
 Check `takes[].source.proximity` for the settings, applied gain correction, measured level change and peak on a treated take. A change of more than 1 dB in the take level, clipping or a large sample jump fails the technical check. Compare loudness again on the final files. Each treated passage prompts a listening decision.
 
 Fading energy can belong to the voice itself. These controls cannot measure the room or recover a different performance. Listen for missing word endings, exaggerated breaths, brittle consonants and a voice that changes distance between phrases. Keep the lighter setting when the difference is uncertain. If the source still distracts, consider a different take.
+
+## Checking voice consistency
+
+Start with a recording of similar purpose and duration. Compare both voices at similar listening volume. Leave space for deliberate changes of emphasis. The [reference comparison](lessons.md#comparing-finished-speech) gives examples of variation in finished recordings.
+
+```sh
+meditate benchmark reference.wav previous.mp3 candidate.mp3
+```
+
+This command reads local mono or stereo files at 16 kHz or higher and emits one JSON line per file. It runs without a workspace. It reports integrated loudness in LUFS, true peak in dBTP and the following estimates. The command creates no review, copies no reference and sends no audio to a service.
+
+| Measure | How to read it |
+| --- | --- |
+| `eligible_s` | Total time in frames used for the voice estimate. This excludes most rests and bright unvoiced sounds. |
+| `voice_range_db` | Difference between the 90th and 10th percentile levels of those 40 ms frames. High values can mean strong accents or disappearing syllables. Low values can mean a flattened delivery. |
+| `phrase_range_db` | Same difference across active 400 ms windows starting every 80 ms. Check the rise and fall across a thought. |
+
+The method `speech-range-v1` averages channels, then uses a level reference at the 96th percentile of frames within 40 dB of the strongest frame. Eligible voice frames have both overall and 125–1400 Hz energy within 18 dB of the reference or higher, with 4–8 kHz energy more than 6 dB below the lower band. The phrase estimate uses windows above the reference minus 16 dB. Less than two seconds of eligible voice or fewer than 25 active windows leave the respective result empty. Silence, music, bells, a loud bed and stereo cancellation can all affect these estimates. Compare the isolated voice too.
+
+### Trying a correction
+
+Merge a control at a time into the workspace's `mastering` object. These are example trial settings.
+
+```json
+{
+  "voice_compression": 0.6,
+  "tone_match": 0.3,
+  "voice_range_db": [8, 11.5]
+}
+```
+
+- `voice_compression` sets the maximum amount from 0 to 1. Processing starts above 8.5 dB of local range and reaches the chosen amount at 13.5 dB. A smoothed gain curve follows strong speech with up to 4.7 dB of reduction or 3.4 dB of lift before level matching. Airy sounds and quiet edges receive less treatment.
+- `tone_match` ranges from 0 to 1. Each take moves partway towards the session's median upper-to-lower speech energy ratio. Correction is limited to ±2 dB in a broad midrange band. At least three measurable passages are needed. Vowels and word choice also change this ratio. Listen before accepting a correction.
+- Both treatments default to zero. A sample uses the median of its selected passages, so the final mix needs its own review. Insufficient evidence for a passage prompts a listening check. The processor leaves digital holds intact. A change of more than 1 dB in overall take level, a large jump or clipping fails the check.
+- `voice_range_db` is an optional pair of increasing bounds between 0 and 18 dB. Choose limits before the trial. A result outside those inclusive bounds or insufficient evidence on the narration, master or MP3 fails technical QA. Leave it unset for material where this measure is unsuitable. It never changes the processing.
+
+The report's `segment_db` retains the original active reference used to place the bed. `takes[].level_db` measures actual processed narration. `consistency` shows whole-file results and the finished WAV and MP3 passage profiles. The existing `max_spread_db` limit also checks the difference between the loudest and quietest measurable passage levels in each delivery file, using the 70th percentile of eligible frames per passage.
+
+On the MP3, listen again if this level moves by 3 dB, the median 1.4–4 kHz to 125–1400 Hz ratio moves by 6 dB across a join or the ratio departs by 4.5 dB from the session median. The worksheet also marks ranges outside 7–12 dB across three consecutive passages or the whole stem. These replay cues are local editorial choices. They cannot establish a change of speaker or certify emotional delivery.

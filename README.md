@@ -42,6 +42,12 @@ If you hear a rush as the narrator starts or stops, [check the quiet edges](docs
 
 If a voice still sounds distant with the bed muted, [compare a closer voice](docs/audio.md#bringing-a-distant-voice-closer). Two optional controls let you change the tone and reduce the sound that lingers after a syllable. Both default to zero.
 
+## Compare finished speech
+
+Use `meditate benchmark reference.wav mobile.mp3` with local files you have permission to analyse. It reports how much the level changes within speech alongside integrated loudness and peak. See the [six reference recordings](docs/lessons.md#comparing-finished-speech) and [how to interpret the measurements](docs/audio.md#checking-voice-consistency). Optional compression, tone matching and a two-sided acceptance range are available for individual workspaces.
+
+If two transcriptions disagree, [keep both on the worksheet](docs/creator.md#cross-check-the-transcript). A matching transcript cannot establish that the voice sounds natural.
+
 ## Make your own
 
 ```sh
