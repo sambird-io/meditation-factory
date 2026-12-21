@@ -15,7 +15,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
-from . import acoustics, continuity, hiss
+from . import acoustics, continuity, hiss, proximity
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -100,6 +100,8 @@ class Mastering(BaseModel):
     max_rest_floor_dbfs: float | None = Field(default=None, ge=-100, le=-30)
     hiss_reduction_db: float = Field(default=0, ge=0, le=36)
     max_hiss_dbfs: float | None = Field(default=None, ge=-110, le=-40)
+    close_mic: float = Field(default=0, ge=0, le=1)
+    tail_reduction_db: float = Field(default=0, ge=0, le=9)
 
 
 def _db(value: float) -> float:
@@ -194,8 +196,16 @@ def _segment(
     x[: len(ramp)] *= ramp
     x[-len(ramp) :] *= ramp[::-1]
     x, noise = hiss.prepare(x, cfg.rate, cfg.hiss_reduction_db)
+    x, treatment = proximity.process(x, cfg.rate, cfg.close_mic, cfg.tail_reduction_db)
+    if treatment:
+        if np.max(abs(x)) >= 1 or np.max(abs(np.diff(x))) > 0.7:
+            issues.append(f"Peak or abrupt jump after voice processing in segment {index}")
+        if abs(treatment["level_change_db"]) > 1:
+            issues.append(f"Voice processing changed level by over 1 dB in segment {index}")
     if source is not None:
         source["hiss"] = noise
+        if treatment:
+            source["proximity"] = treatment
     return x, level + change
 
 
@@ -369,6 +379,13 @@ def render(
             positions = []
             source = {}
             x, level = _segment(clip, cfg, i, issues, positions, source)
+            if "proximity" in source:
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate,
+                        "reason": f"Compare passage {i} with the original voice. Check distance, warmth, breaths and the ends of words.",
+                    }
+                )
             for side in source["active_edges"]:
                 offset = 0 if side == "start" else len(x) - 1
                 acoustic.append(

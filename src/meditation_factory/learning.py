@@ -125,6 +125,8 @@ def production(p, report, generated, before):
             default=None,
         ),
         "hiss_reduction_db": p.store.cfg.mastering.hiss_reduction_db,
+        "close_mic": p.store.cfg.mastering.close_mic,
+        "tail_reduction_db": p.store.cfg.mastering.tail_reduction_db,
         "generated_or_imported": generated,
         "takes": {
             s.id: {"script": digest(s.text), "sha256": p.state["sources"][s.id]["sha256"]}
