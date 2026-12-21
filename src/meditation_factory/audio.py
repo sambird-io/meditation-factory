@@ -15,7 +15,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
-from . import acoustics, continuity
+from . import acoustics, continuity, hiss
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -98,6 +98,8 @@ class Mastering(BaseModel):
     deess_db: float = Field(default=0, ge=0, le=5)
     level_match: float = Field(default=1, ge=0, le=1)
     max_rest_floor_dbfs: float | None = Field(default=None, ge=-100, le=-30)
+    hiss_reduction_db: float = Field(default=0, ge=0, le=36)
+    max_hiss_dbfs: float | None = Field(default=None, ge=-110, le=-40)
 
 
 def _db(value: float) -> float:
@@ -191,6 +193,9 @@ def _segment(
     ramp = np.linspace(0, 1, round(cfg.rate * 0.006))
     x[: len(ramp)] *= ramp
     x[-len(ramp) :] *= ramp[::-1]
+    x, noise = hiss.prepare(x, cfg.rate, cfg.hiss_reduction_db)
+    if source is not None:
+        source["hiss"] = noise
     return x, level + change
 
 
@@ -461,6 +466,7 @@ def render(
     rests = acoustics.inspect_rests(
         out, spans, frames, cfg.rate, cfg.max_rest_floor_dbfs, acoustic, issues
     )
+    probes = hiss.verify(out, spans, takes, cfg.rate, cfg.max_hiss_dbfs, acoustic, issues)
     return {
         "passed": not issues,
         "issues": issues,
@@ -471,6 +477,7 @@ def render(
         "speech_frames": spans,
         "acoustic_cues": acoustic,
         "rests": rests,
+        "hiss_probes": probes,
         "takes": takes,
         "transitions": continuity.compare(takes, spans, cfg.rate),
         "rate": cfg.rate,

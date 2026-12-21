@@ -119,6 +119,12 @@ def production(p, report, generated, before):
         "loudest_rest_floor_dbfs": max(
             (rest["mobile"]["floor_dbfs"] for rest in report.get("rests", [])), default=None
         ),
+        "hiss_probes": len(report.get("hiss_probes", [])),
+        "loudest_hiss_dbfs": max(
+            (max(row["mobile_dbfs"], row["master_dbfs"]) for row in report.get("hiss_probes", [])),
+            default=None,
+        ),
+        "hiss_reduction_db": p.store.cfg.mastering.hiss_reduction_db,
         "generated_or_imported": generated,
         "takes": {
             s.id: {"script": digest(s.text), "sha256": p.state["sources"][s.id]["sha256"]}

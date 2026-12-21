@@ -102,7 +102,7 @@ class Production:
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.4.0",
+            "engine": "0.5.0",
         }
         if isinstance(self.voice, Recorded):
             self.snapshot["recordings"] = self.voice.records
