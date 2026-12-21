@@ -57,6 +57,39 @@ def test_loud_original_boundary_and_jump_are_never_hidden(tmp_path):
     assert y[0] == y[-1] == 0
 
 
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_faint_tick_with_a_nearby_consonant_is_protected(rate):
+    n = round(rate / 1000)
+    x = np.full(rate * 2, 0.00016, dtype="float32")
+    x[rate:] = sine(rate)
+    x[200 * n : 202 * n] = 0.00135  # below the original fixed contrast test
+    x[400 * n : 402 * n] = 0.00135
+    x[420 * n : 470 * n] = 0.007
+    x[600 * n : 612 * n] = 0.00135  # too wide
+    original = x.copy()
+    candidates = acoustics.inspect_take(x, rate)["impulses"]
+    assert len(candidates) == 1 and candidates[0]["attenuation_db"] == 0
+    assert np.array_equal(x, original)
+    (event,) = acoustics.inspect_take(x, rate, True)["impulses"]
+    assert 0 < event["attenuation_db"] <= 22
+    assert x[200 * n] == pytest.approx(original[200 * n] * 10 ** (-event["attenuation_db"] / 20))
+    assert np.array_equal(x[: 197 * n], original[: 197 * n])
+    assert np.array_equal(x[205 * n :], original[205 * n :])
+
+
+def test_pair_of_ticks_preserves_intervening_air_and_onset():
+    n = 48
+    x = np.full(96000, 0.00032, dtype="float32")
+    x[48000:] = sine()
+    for i in (180, 197, 955, 972):
+        x[i * n : (i + 2) * n] = 0.006
+    before = x.copy()
+    events = acoustics.inspect_take(x, 48000, True)["impulses"]
+    assert [e["at_s"] for e in events] == [0.18, 0.197]
+    assert np.array_equal(x[185 * n : 194 * n], before[185 * n : 194 * n])
+    assert np.array_equal(x[205 * n :], before[205 * n :])
+
+
 def test_deesser_leaves_tone_and_quiet_air_alone():
     x = sine()
     air = sine(hz=7100, gain=0.0008)
@@ -216,6 +249,10 @@ def test_sample_command_uses_recordings_only_and_preserves_review_state(tmp_path
     assert cmd("sample", "session", "--first", "s02", "--last", "s02") == 0
     (sample,) = list((s.private / "samples").rglob("quality.json"))
     assert read(sample)["sample"] and sf.read(sample.parent / "bed.wav")[0].any()
+    report = read(sample)
+    assert [item["segment"] for item in report["pacing"]["passages"]] == ["s02"]
+    assert report["pauses_s"] == [p.pauses[1]]
+    assert report["human_review_required"] and not report["release_approved"]
     assert not p.file.exists() and not s.ledger.exists()
     p.review("editor")
     p.authorize(Decimal(0))
@@ -223,6 +260,7 @@ def test_sample_command_uses_recordings_only_and_preserves_review_state(tmp_path
     state = read(p.file)
     ref = p.sample("s01", "s02", dry=True)
     assert ref["segments"] == ["s01", "s02"]
+    assert ref["pacing"] == p.qa()["pacing"]
     assert not sf.read(Path(ref["preview"]).parent / "bed.wav")[0].any()
     assert read(p.file) == state
     assert p.verified().is_dir()

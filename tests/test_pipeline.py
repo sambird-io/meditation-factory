@@ -32,12 +32,15 @@ def test_cli_end_to_end(tmp_path):
     assert cmd("authorize", "sit", "--max-usd", "0") == 0
     assert cmd("render", "sit") == 0
     assert cmd("qa", "sit") == 0
+    assert cmd("qa", "sit", "--require-approval") == 1
+    assert cmd("preview", "sit") == 0
     assert cmd("preview", "sit", "--segment", "s01") == 0
     assert cmd("approve", "sit", "--by", "editor") == 2
     assert cmd("listen", "sit", "--by", "editor", "--notes", "Test only") == 0
     assert cmd("approve", "sit", "--by", "editor") == 0
     assert cmd("publish", "sit") == 2
     assert cmd("publish", "sit", "--sandbox") == 0
+    assert cmd("qa", "sit", "--require-approval") == 1
     root = tmp_path / "sandbox"
     (item,) = read(root / "catalogue.json")["items"]
     assert item["status"] == "sandbox"
@@ -229,8 +232,32 @@ def test_failed_gate(job):
 
     p.renderer = failed
     assert not p.produce()["passed"]
+    assert not p.qa()["technical_passed"] and not p.qa()["release_approved"]
     with pytest.raises(ValueError, match="quality gates"):
         p.listen("one", "Review")
+
+
+def test_qa_separates_technical_pass_from_current_review_and_approval(job):
+    p = authorize(job())
+    with pytest.raises(ValueError, match="Render first"):
+        p.qa()
+    report = p.produce()
+    assert report["technical_passed"] and not report["release_approved"]
+    assert p.qa()["human_review_required"] and not p.qa()["audited"]
+    review = fixture_review(p)
+    assert p.qa()["audit_summary"]["matched"] == 5
+    assert p.qa()["pending_listening_decisions"] == len(review["decisions"])
+    assert p.qa()["human_review_required"] and not p.qa()["release_approved"]
+    p.listen("one", "Test only", review)
+    assert not p.qa()["human_review_required"] and not p.qa()["release_approved"]
+    p.approve("two")
+    assert p.qa()["release_approved"]
+    assert p.qa()["pending_listening_decisions"] == 0
+    p.audit(evidence(p))
+    assert p.qa()["human_review_required"] and not p.qa()["release_approved"]
+    learning.record(p, "sound", "Check the ending", "one")
+    with pytest.raises(ValueError, match="New voice"):
+        p.qa()
 
 
 def test_versions(job):
@@ -471,6 +498,8 @@ def test_integrity_of_listening_material(job, file):
     p.listen("one", "test", fixture_review(p))
     p.approve("two")
     (p.dir / p.state["build"] / file).write_text("{}")
+    with pytest.raises(ValueError, match="Checksum"):
+        p.qa()
     with pytest.raises(ValueError, match="Checksum"):
         p.export()
 

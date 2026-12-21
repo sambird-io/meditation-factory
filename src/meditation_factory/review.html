@@ -57,7 +57,7 @@ if(s.rejected_segments.length)el("issues").textContent="Blocked. Replace "+s.rej
 function count(){
  el("count").textContent=Object.keys(result.decisions).length+" of "+all.length+" checked · "+Object.values(result.decisions).filter(x=>x==="needs correction").length+" corrections";
 }
-function play(row){a.currentTime=Math.max(0,row.at_s-3.5);a.play().catch(()=>{el("issues").textContent="Keep mobile.mp3 beside this file and press Play."})}
+function play(row){a.currentTime=row.replay_from_s??Math.max(0,row.at_s-3.5);a.play().catch(()=>{el("issues").textContent="Keep mobile.mp3 beside this file and press Play."})}
 function select(row){
  current=row;
  el("detail").hidden=false;
@@ -87,7 +87,7 @@ for(const [id,text] of Object.entries(s.script)){
 }
 if(s.cues.length)add(el("passages"),"h2","Additional listening checks");
 for(const row of s.cues){
- const p=add(el("passages"),"p","");make(p,row);add(p,"span"," "+row.at_s.toFixed(2)+" s · "+row.reason)
+const p=add(el("passages"),"p","");make(p,row);add(p,"span"," "+row.at_s.toFixed(2)+" s · "+row.reason+(row.replay_from_s==null?"":" · Play from "+row.replay_from_s.toFixed(2)+" s"))
 }
 for(const dim of dimensions){
  const label=add(el("scores"),"label",dim),box=scores[dim]=add(label,"select","");

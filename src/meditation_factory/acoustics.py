@@ -1,5 +1,6 @@
 """Inspect quiet parts of the signal separately from active speech."""
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,64 @@ def soften_sibilance(x, rate, maximum_db):
     return (x + (gain - 1) * high).astype("float32"), events
 
 
+def _candidates(db, ref):
+    """Classify millisecond peaks against the original signal before any edits."""
+    for a, b in _runs(db > ref - 40):
+        if b - a > 8 or a < 24 or b + 24 > len(db):
+            continue
+        peak = float(db[a:b].max())
+        flank = max(db[a - 24 : a - 2].max(), db[b + 2 : b + 24].max())
+        if flank <= ref - 40 and peak - flank >= 13 and peak >= ref - 36:
+            yield a, b, float(peak - flank), 14
+
+    # Two nearby ticks defeat a single-peak test. Look for two narrow spikes
+    # with a quiet valley, well away from voiced sound. Preserve the valley.
+    for (a, b), (c, e) in pairwise(_runs(db > ref - 34)):
+        if a < 32 or e + 32 > len(db) or b - a > 4 or e - c > 4 or not 7 <= c - b < 24:
+            continue
+        floor = max(db[a - 32 : a - 2].max(), db[b + 2 : c - 2].max(), db[e + 2 : e + 32].max())
+        first, second = db[a:b].max(), db[c:e].max()
+        if floor > ref - 36 or min(first, second) - floor < 10 or max(first, second) > ref - 20:
+            continue
+        yield a, b, float(first - floor), 8
+        yield c, e, float(second - floor), 8
+
+    # A tick in a deep rest may sit below the speech-relative trigger. Require
+    # quiet on BOTH sides for longer, including the decay of any final stop.
+    peaks = ndimage.maximum_filter1d(db, 65)
+    for i in np.flatnonzero((db == peaks) & (db >= ref - 41) & (db < ref - 22)):
+        if i < 32 or i + 32 >= len(db):
+            continue
+        left, right = db[i - 32 : i - 8], db[i + 9 : i + 33]
+        peak = float(db[i])
+        flank = float(max(left.max(), right.max()))
+        if flank > min(ref - 44, peak - 6):
+            continue
+        background = float(max(np.median(left), np.median(right)))
+        if background > min(ref - 48, peak - 13):
+            continue
+        core = np.flatnonzero(db[i - 8 : i + 9] >= peak - 6)
+        if core[-1] - core[0] >= 8:
+            continue
+        a, b = i - 8 + core[0], i - 7 + core[-1]
+        yield a, b, peak - flank, min(22, round(peak - background - 3))
+
+
+def _impulses(db, ref):
+    """Never stack overlapping 3 ms tapers, even for flat or repeated peaks."""
+    pending = None
+    for event in sorted(_candidates(db, ref)):
+        if pending is not None:
+            if event[0] < pending[1] + 6:
+                if event[3] > pending[3]:
+                    pending = event
+                continue
+            yield pending
+        pending = event
+    if pending is not None:
+        yield pending
+
+
 def inspect_take(x, rate, soften=False):
     """Measure before EQ and levelling. Only duck isolated impulses in quiet handles."""
     n = round(rate / 1000)
@@ -63,27 +122,20 @@ def inspect_take(x, rate, soften=False):
     width = rate // 25
     levels = _level(np.mean(x[: len(x) // width * width].reshape(-1, width) ** 2, axis=1))
     events = []
-    # Reject consonant releases, sibilants and inhales with energy on either side.
-    for a, b in _runs(db > ref - 40):
-        if b - a > 8 or a < 24 or b + 24 > len(db):
-            continue
-        peak = float(db[a:b].max())
-        flank = max(db[a - 24 : a - 2].max(), db[b + 2 : b + 24].max())
-        if flank > ref - 40 or peak - flank < 13 or peak < ref - 36:
-            continue
+    for a, b, contrast, depth in _impulses(db, ref):
         events.append(
             {
                 "at_s": round(float(a * n / rate), 4),
                 "width_ms": round(float((b - a) * n * 1000 / rate), 2),
-                "contrast_db": round(float(peak - flank), 1),
-                "attenuation_db": 14 if soften else 0,
+                "contrast_db": round(contrast, 1),
+                "attenuation_db": depth if soften else 0,
             }
         )
         if soften:
             # Keep the sample count and background intact outside the short taper.
             edge = np.sin(np.linspace(0, np.pi / 2, n * 3)) ** 2
             envelope = np.r_[edge, np.ones((b - a) * n), edge[::-1]]
-            x[(a - 3) * n : (b + 3) * n] *= 10 ** (-14 * envelope / 20)
+            x[(a - 3) * n : (b + 3) * n] *= 10 ** (-depth * envelope / 20)
     # A pause in the supplied recording is different from inserted digital silence.
     quiet = [(a, b) for a, b in _runs(levels < levels.max() - 20) if b - a >= 8]
     floor = None

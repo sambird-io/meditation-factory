@@ -106,6 +106,11 @@ def padding_for(clips):
     ]
 
 
+def brisk(words, seconds, guide):
+    # Very short prompts and small timing errors are poor evidence of haste.
+    return words >= 7 and 0 < seconds < 60 * words / (guide.high_wpm * 1.1)
+
+
 def summary(m, report):
     name = purpose(m)
     p = PRESETS[name]
@@ -119,21 +124,50 @@ def summary(m, report):
         "guide": asdict(p),
         "programme_wpm": round(60 * words / max(duration, 0.001), 1),
         "cues": [],
+        "passages": [],
     }
     if len(frames) != len(m.segments) or len(report.get("takes", [])) != len(frames):
         result["cues"].append("Missing clip boundaries. Check timing throughout.")
         return result
-    seconds = sum(
-        (e - a) / report["rate"] - t["lead_s"] - t["tail_s"]
-        for (a, e), t in zip(frames, report["takes"], strict=True)
-    )
+    seconds = 0
+    previous = None
+    english = m.language.lower().startswith("en")
+    for s, (a, e), take in zip(m.segments, frames, report["takes"], strict=True):
+        start = a / report["rate"] + take["lead_s"]
+        end = e / report["rate"] - take["tail_s"]
+        span = end - start
+        seconds += span
+        gap = round(start - previous, 3) if previous is not None else None
+        count = len(s.text.split())
+        wpm = round(60 * count / span, 1) if span > 0 else None
+        notes = []
+        # Include the tail and lead of the recordings. Allow one 40 ms
+        # analysis frame at either edge of a planned practice pause.
+        if gap is not None and gap >= p.practice - 0.08:
+            notes.append(f"Check warmth and pace on return after {gap:g} s of space")
+        if english and brisk(count, span, p):
+            notes.append(f"Check brisk passage ({wpm:g} wpm)")
+        if span <= 0:
+            notes.append("Check unreliable speech boundaries")
+        result["passages"].append(
+            {
+                "segment": s.id,
+                "at_s": round(start, 3),
+                "end_s": round(end, 3),
+                "gap_s": gap,
+                "wpm": wpm,
+                "listen_for": notes,
+                "replay_from_s": round(max(0, previous - 2 if previous is not None else 0), 3),
+            }
+        )
+        previous = end
     rate = 60 * words / max(seconds, 0.001)
     result.update(
         phrase_wpm=round(rate, 1),
         phrase_s=round(seconds, 2),
         inserted_s=round(sum(report["pauses_s"]), 2),
     )
-    if m.language.lower().startswith("en") and not p.low_wpm <= rate <= p.high_wpm:
+    if english and not p.low_wpm <= rate <= p.high_wpm:
         result["cues"].append("Listen for rushed or drawn-out phrases")
     for join in gaps:
         if join["gap_s"] > p.longest + 0.2:

@@ -13,6 +13,7 @@ import numpy as np
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import pacing
 from .continuity import estimate_pitch
 from .workspace import digest
 
@@ -133,7 +134,7 @@ def _prosody(voice, words):
     rate = voice.samplerate
     n = rate // 25
     for row in words:
-        if row["end_s"] is None:
+        if not row["timing_reliable"]:
             continue
         length = min(2 * rate, round(rate * (row["end_s"] - row["at_s"])))
         if length < 2 * n:
@@ -163,6 +164,44 @@ def _prosody(voice, words):
                 row["flags"].append("Check " + label)
 
 
+def _sentences(m, words, passages, cue):
+    """Estimate complete sentences only. Keep the raw recognition times on the sheet."""
+    boundaries = set()
+    n = 0
+    guide = pacing.PRESETS[pacing.purpose(m)]
+    for segment in m.segments:
+        parts = re.split(r"(?<=[.!?])\s+", segment.text)
+        for j, part in enumerate(parts):
+            first = n
+            n += len(tokens(part))
+            boundaries.add(f"w{n}")
+            # A long internal pause can hide a rushed sentence even when
+            # the passage as a whole sits inside the guide.
+            if len(parts) == 1 or not m.language.lower().startswith("en") or n == first:
+                continue
+            sentence = words[first:n]
+            if not all(row["timing_reliable"] for row in sentence):
+                continue
+            passage = passages.get(segment.id, {})
+            start = sentence[0]["at_s"]
+            end = sentence[-1]["end_s"]
+            # Recognisers can clip the onset or the release. Include the measured
+            # speech edge if it extends beyond the estimate, never the outer rest.
+            if j == 0:
+                start = min(start, passage.get("at_s", start))
+            if j == len(parts) - 1:
+                end = max(end, passage.get("end_s", end))
+            span = end - start
+            if pacing.brisk(len(sentence), span, guide):
+                cue(
+                    start,
+                    segment.id,
+                    f"Check brisk sentence (about {60 * len(sentence) / span:.0f} wpm). Listen for rushed words and emphasis.",
+                    passage.get("replay_from_s") if j == 0 else None,
+                )
+    return boundaries
+
+
 def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Path | None = None):
     """Reconcile against editorial text, never the provider prompt or alias."""
     ev, heard = _evidence(evidence, sha, report["duration_s"])
@@ -172,10 +211,16 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
     words = []
     cues = []
 
-    def cue(at, segment, reason):
-        cues.append(
-            {"id": f"c{len(cues) + 1}", "at_s": round(at, 3), "segment": segment, "reason": reason}
-        )
+    def cue(at, segment, reason, replay_from=None):
+        entry = {
+            "id": f"c{len(cues) + 1}",
+            "at_s": round(at, 3),
+            "segment": segment,
+            "reason": reason,
+        }
+        if replay_from is not None:
+            entry["replay_from_s"] = replay_from
+        cues.append(entry)
 
     rules = {}
     if m.language.casefold() == "en-gb":
@@ -189,6 +234,15 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
         for token in tokens(term):
             rules.setdefault(token, "Verify this alias against the original wording")
     segments = m.segments
+    passages = {r["segment"]: r for r in report.get("pacing", {}).get("passages", [])}
+    for passage in passages.values():
+        if passage["listen_for"]:
+            cue(
+                passage["at_s"],
+                passage["segment"],
+                ". ".join(passage["listen_for"]),
+                passage["replay_from_s"],
+            )
     spans = report.get("speech_frames", [])
     if len(spans) != len(segments):
         spans = []
@@ -213,29 +267,50 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
             flags.append("Possible omission" if not w else "Different word recognised")
         if not w or w.confidence is None or w.confidence < 0.85:
             flags.append("Uncertain recognition")
+        sid = segments[i].id
+        passage = passages.get(sid, {})
+        onset = passage.get("at_s", start)
+        reliable = actual == term
         if w:
-            if w.start < start - 0.35 or w.end > end + 0.35:
+            if w.start < onset - 0.35 or w.end > passage.get("end_s", end) + 0.35:
                 flags.append("Outside expected passage")
+                reliable = False
+                cue(
+                    onset,
+                    sid,
+                    f"Locate “{term}” by ear. Its timestamp falls outside this passage.",
+                    passage.get("replay_from_s"),
+                )
             if w.start < previous - 0.03 or w.end - w.start < 0.04:
                 flags.append("Unreliable word boundary")
+                reliable = False
             if w.end - w.start > max(0.72, 0.125 * len(term)):
                 flags.append("Check length and stress")
             previous = w.end
         words.append(
             {
                 "id": f"w{ref + 1}",
-                "segment": segments[i].id,
+                "segment": sid,
                 "word": term,
                 "at_s": w.start if w else max(previous, start),
                 "end_s": w.end if w else None,
                 "heard": actual,
                 "confidence": w.confidence if w else None,
+                "timing_reliable": reliable,
                 "flags": flags,
             }
         )
+        if not reliable:
+            words[-1]["replay_from_s"] = max(0, onset - 2)
     for t in report.get("transitions", []):
         if t["listen_for"]:
-            cue(t["at_s"], segments[t["segment"] - 1].id, ", ".join(t["listen_for"]))
+            sid = segments[t["segment"] - 1].id
+            cue(
+                t["at_s"],
+                sid,
+                ", ".join(t["listen_for"]),
+                passages.get(sid, {}).get("replay_from_s"),
+            )
     for note in report.get("pacing", {}).get("cues", []):
         cue(0, None, note)
     for issue in report.get("acoustic_cues", []):
@@ -244,15 +319,10 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
     try:
         if voice is not None:
             _prosody(voice, words)
-        boundaries = set()
-        n = 0
-        for segment in segments:
-            for part in re.split(r"(?<=[.!?])\s+", segment.text):
-                n += len(tokens(part))
-                boundaries.add(f"w{n}")
+        boundaries = _sentences(m, words, passages, cue)
         for prev, row in pairwise(words):
             sid = prev["segment"]
-            if sid != row["segment"] or prev["end_s"] is None or row["end_s"] is None:
+            if sid != row["segment"] or not (prev["timing_reliable"] and row["timing_reliable"]):
                 continue
             gap = row["at_s"] - prev["end_s"]
             if gap < 0.35:

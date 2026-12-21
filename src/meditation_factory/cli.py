@@ -50,7 +50,7 @@ def parser():
         "authorize": "Approve generation up to a total per job in USD",
         "render": "Resume or produce approved jobs",
         "preview": "Locate an assembled file or an individual take",
-        "qa": "Inspect technical checks",
+        "qa": "Verify the build, automated checks, listening review and release status",
         "cost": "Inspect reservations and provider usage",
         "listen": "Record a completed human listening assessment",
         "approve": "Sign off the finished recording for publication",
@@ -100,6 +100,8 @@ def parser():
             cmd.add_argument("--sandbox", action="store_true")
         if action == "preview":
             cmd.add_argument("--segment")
+        if action == "qa":
+            cmd.add_argument("--require-approval", action="store_true")
     return p
 
 
@@ -129,13 +131,15 @@ def run_item(p: Production, args):
                     if name == args.segment and p.cached(key):
                         return {"path": str(p.cache / f"{key}.wav")}
                 raise ValueError("No cached take for this segment")
-            if not p.state.get("build"):
-                raise ValueError("Render first")
-            return {"path": str(p.dir / p.state["build"] / "mobile.mp3")}
+            report = p.qa()
+            return {
+                "path": str(p.dir / p.state["build"] / "mobile.mp3"),
+                "technical_passed": report["technical_passed"],
+                "human_review_required": report["human_review_required"],
+                "release_approved": report["release_approved"],
+            }
         case "qa":
-            if not p.state.get("build"):
-                raise ValueError("Render first")
-            return read(p.dir / p.state["build"] / "quality.json")
+            return p.qa()
         case "watch":
             return learning.record(p, args.word, args.notes, args.by, args.reject_segment)
         case "audit":
@@ -223,6 +227,8 @@ def run(args):
                 result = run_item(Production(store, m), args)
             emit({"job": slug, **result})
             failed |= result.get("passed") is False or bool(result.get("issues"))
+            if args.action == "qa" and args.require_approval:
+                failed |= not result["release_approved"]
         return int(failed)
 
 

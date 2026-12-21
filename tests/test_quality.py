@@ -98,6 +98,77 @@ def test_intrusive_breath_vs_sentence_boundary(tmp_path):
     assert "pause before" not in cues("Rest. Here.")
 
 
+def test_long_return_uses_actual_gap_and_catches_hidden_sentence_speed():
+    m = manifest(
+        "Keep your feet on the ground.\n\nYou can feel the floor beneath your feet. Rest here."
+    )
+    m.purpose = "grounding"
+    report = {
+        "duration_s": 23,
+        "rate": 100,
+        "speech_frames": [(0, 400), (1250, 1900)],
+        "takes": [{"lead_s": 0.5, "tail_s": 0.75}, {"lead_s": 0.75, "tail_s": 0.25}],
+        "pauses_s": [8.5, 4],
+    }
+    plan = report["pacing"] = pacing.summary(m, report)
+    assert not plan["cues"] and 105 < plan["phrase_wpm"] < 180
+    entry = plan["passages"][1]
+    assert entry["gap_s"] == 10 and entry["wpm"] < 180
+    data = evidence(" ".join(s.text for s in m.segments))
+    for i, word in enumerate(data["words"]):
+        start = 0.5 + i * 0.4 if i < 6 else 13.25 + (i - 6) * 0.25
+        if i >= 14:
+            start += 2.7
+        word.update(start=start, end=start + 0.2)
+    result = quality.assess(m, Profile(), report, data, "0" * 64, "build")
+    checks = [c for c in result["cues"] if c["segment"] == "s02" and c["at_s"] == 13.25]
+    assert any("return" in c["reason"] for c in checks)
+    assert any("brisk sentence" in c["reason"] for c in checks)
+    assert all(c["replay_from_s"] == 1.25 for c in checks)
+    assert result["summary"]["matched"] == 16
+    data["words"][8]["text"] = "wrong"
+    changed = quality.assess(m, Profile(), report, data, "0" * 64, "build")
+    assert not any("brisk sentence" in c["reason"] for c in changed["cues"])
+
+
+@pytest.mark.parametrize(("language", "expected"), [("en-GB", True), ("fr-FR", False)])
+def test_local_speed_survives_a_calm_average(language, expected):
+    m = manifest(
+        "Stay where you feel most comfortable.\n\nNow let your hands find a place to rest."
+    )
+    m.language = language
+    report = {
+        "duration_s": 16,
+        "rate": 100,
+        "speech_frames": [(0, 400), (710, 940)],
+        "takes": [{"lead_s": 0, "tail_s": 0}] * 2,
+        "pauses_s": [3.1, 6.6],
+    }
+    result = pacing.summary(m, report)
+    assert not result["cues"]
+    last = result["passages"][-1]
+    assert last["wpm"] > 210 and last["at_s"] == 7.1
+    assert bool(last["listen_for"]) is expected
+
+
+def test_displaced_word_does_not_turn_speech_into_a_noise_alarm(tmp_path):
+    m = manifest("Rest.\n\nAnd return.")
+    data = evidence("Rest and return")
+    data["words"][2].update(start=4.2, end=4.8)
+    x = np.zeros(16000 * 5)
+    x[16000 * 3 : 16000 * 4] = 0.15
+    f = tmp_path / "voice.wav"
+    sf.write(f, x, 16000)
+    report = {"rate": 100, "duration_s": 5, "speech_frames": [(0, 90), (300, 500)]}
+    result = quality.assess(m, Profile(), report, data, "0" * 64, "build", voice_path=f)
+    word = result["words"][1]
+    assert word["at_s"] == 0.35 and "Outside expected passage" in word["flags"]
+    assert word["replay_from_s"] == 1 and "peak_frame_db" not in word
+    assert not word["timing_reliable"]
+    (cue,) = result["cues"]
+    assert cue["at_s"] == 3 and "Locate" in cue["reason"]
+
+
 def test_word_level_anomaly_is_a_prompt_to_listen(tmp_path):
     d = evidence("With your eyes open see the light")
     x = 0.055 * np.sin(2 * np.pi * 120 * np.arange(48000) / 16000)

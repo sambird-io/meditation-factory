@@ -102,7 +102,7 @@ class Production:
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.3.0",
+            "engine": "0.4.0",
         }
         if isinstance(self.voice, Recorded):
             self.snapshot["recordings"] = self.voice.records
@@ -263,6 +263,14 @@ class Production:
             finally:
                 tmp.unlink(missing_ok=True)
 
+    @staticmethod
+    def _measure(report, manifest, pauses):
+        report["pauses_s"] = pauses
+        report["pacing"] = pacing.summary(manifest, report)
+        report["passed"] = report["technical_passed"] = report["passed"] and not report["issues"]
+        report["human_review_required"] = True
+        report["release_approved"] = False
+
     def sample(self, first: str, last: str, *, dry=False):
         """Local mix study. Never request speech, write a build or change review state."""
         if self.profile.provider != "recorded":
@@ -304,6 +312,8 @@ class Production:
             self.store.root,
             self.m.title,
         )
+        excerpt = self.m.model_copy(update={"segments": self.m.segments[a:b]})
+        self._measure(report, excerpt, self.pauses[a:b])
         report.update(
             sample=True,
             revision=self.rev,
@@ -359,8 +369,6 @@ class Production:
         report = self.renderer(
             clips, pauses, self.layers, self.store.cfg.mastering, out, self.store.root, self.m.title
         )
-        report["pauses_s"] = pauses
-        report["pacing"] = pacing.summary(self.m, report)
         expected = self.m.target_s if self.m.timing == "target" else actual + sum(pauses)
         if abs(report["duration_s"] - expected) > self.store.cfg.tolerance_s:
             report["issues"].append("Actual duration outside tolerance")
@@ -372,8 +380,7 @@ class Production:
             if layer.path
         ):
             report["issues"].append("Layer changed during render")
-        report["passed"] = report["passed"] and not report["issues"]
-        report["technical_passed"] = report["passed"]
+        self._measure(report, self.m, pauses)
         save(out / "quality.json", report)
         save(out / "production.json", learning.production(self, report, generated, before))
         save(out / "costs.json", self.costs(report["duration_s"]))
@@ -391,14 +398,51 @@ class Production:
         )
         return data
 
-    def verified(self):
+    def _checked_files(self):
+        if not self.state.get("build"):
+            raise ValueError("Render first")
         out = self.dir / self.state["build"]
+        if not {"quality.json", "mobile.mp3"} <= self.state["hashes"].keys():
+            raise ValueError("Incomplete build checksums")
         for name, value in self.state["hashes"].items():
             if checksum(out / name) != value:
                 raise ValueError(f"Checksum mismatch for {name}")
-        if not read(out / "quality.json")["passed"]:
+        return out
+
+    def verified(self):
+        out = self._checked_files()
+        if not read(out / "quality.json")["technical_passed"]:
             raise ValueError("Failed quality gates")
         return out
+
+    def qa(self):
+        """Join the immutable render report with the current, verified review state."""
+        out = self._checked_files()
+        report = read(out / "quality.json")
+        state = self.state
+        mock = self.profile.provider == "mock"
+        reviewed = bool(state.get("listener")) and not mock
+        report.update(stage=state["stage"], build=out.name, audited=bool(state.get("audited")))
+        if report["audited"] or reviewed:
+            sheet = self._sheet(out)
+            report.update(audit_summary=sheet["summary"], review=str(out / "review.html"))
+            if reviewed:
+                self._validate_assessment(out, sheet)
+            report["pending_listening_decisions"] = (
+                0 if reviewed else len(sheet["words"]) + len(sheet["cues"])
+            )
+        report.update(
+            human_review_required=not reviewed,
+            release_approved=bool(
+                report["technical_passed"]
+                and reviewed
+                and state.get("approver")
+                and state["stage"] in {"approved", "published"}
+                and not state.get("sandbox")
+            ),
+            mock=mock,
+        )
+        return report
 
     def audit(self, evidence):
         self.require("quality checked", "human reviewed", "approved")
@@ -430,6 +474,8 @@ class Production:
             "summary": sheet["summary"],
             "review": str(out / "review.html"),
             "rejected_segments": blocked,
+            "technical_passed": True,
+            "release_approved": False,
             "human_review_required": True,
         }
 
@@ -453,13 +499,15 @@ class Production:
             raise ValueError("Audit does not match this build")
         return sheet
 
+    def _validate_assessment(self, out, sheet):
+        if "assessment.json" not in self.state["hashes"]:
+            raise ValueError("Missing human assessment")
+        quality.validate_review(read(out / "assessment.json"), sheet, self.state["listener"])
+
     def _reviewed(self):
         out = self.verified()
         if self.profile.provider != "mock":
-            sheet = self._sheet(out)
-            if "assessment.json" not in self.state["hashes"]:
-                raise ValueError("Missing human assessment")
-            quality.validate_review(read(out / "assessment.json"), sheet, self.state["listener"])
+            self._validate_assessment(out, self._sheet(out))
         return out
 
     def listen(self, by: str, notes: str, assessment=None):
