@@ -157,6 +157,7 @@ class Production:
             digest(self.m.model_dump(mode="json")) != digest(self.snapshot.get("manifest"))
             or digest([vars(line) for line in self.lines]) != self._prompt_hash
             or self._settings() != self.snapshot.get("workspace")
+            or self.voice.identity() != self.snapshot["voice"]
             or digest(self.snapshot) != self.rev
         ):
             raise ValueError("Production inputs changed. Reload and review the new revision")
@@ -190,12 +191,15 @@ class Production:
 
     def authorize(self, cap: Decimal, redo: list[str] | None = None):
         self.require("script reviewed", "approved for generation", "generated", "quality checked")
-        if not cap.is_finite() or (self.voice.paid and cap <= 0):
+        cost = Decimal(self.estimate(redo)["estimated_usd"])
+        if not cap.is_finite() or cap < 0 or (cost > 0 and cap == 0):
             raise ValueError("Explicit positive spending cap required")
-        self.store.check(self.job, cap, Decimal(self.estimate(redo)["estimated_usd"]))
+        self.store.check(self.job, cap, cost)
         self.transition("approved for generation", cap=str(cap))
 
     def take_keys(self):
+        if self.voice.identity() != self.snapshot["voice"]:
+            raise ValueError("Voice changed. Reload and review the new revision")
         settings = self.profile.model_dump(
             mode="json",
             exclude={
@@ -327,6 +331,8 @@ class Production:
         for attempt in range(self.store.cfg.budget.retries + 1):
             tmp = path.with_suffix(f".{uuid4().hex}.part")
             row = None
+            if self.voice.identity() != self.snapshot["voice"]:
+                raise ValueError("Voice changed before generation")
             if self.voice.paid:
                 row = self.store.reserve(
                     self.job,
@@ -337,6 +343,8 @@ class Production:
                 )
             try:
                 usage = self.store.received(row, self.voice.speak(line, tmp))
+                if self.voice.identity() != self.snapshot["voice"]:
+                    raise ValueError("Voice changed during generation. Reconcile before retrying")
                 with sf.SoundFile(tmp) as take:
                     if (
                         take.format != "WAV"
@@ -533,6 +541,29 @@ class Production:
         save(folder / "quality.json", report)
         return report
 
+    def _preflight_layers(self, paid_request):
+        if not self.snapshot["assets"]:
+            return
+        cfg = self.store.cfg.mastering
+        # Placements may depend on a spoken duration we cannot yet know. Reject
+        # failures on the proposed timeline and recheck on the actual one in render.
+        if paid_request:
+            pos = round(self.m.arrival_s * cfg.rate)
+            spans = []
+            for line, gap in zip(self.lines, self.pauses, strict=True):
+                end = pos + round(len(line.text.split()) * 60 * cfg.rate / self.profile.wpm)
+                spans.append((pos, end))
+                pos = end + round(gap * cfg.rate)
+            if self.m.timing == "guided":
+                pos = round(self.m.target_s * cfg.rate)
+            audio.preflight_layers(self.layers, cfg, self.store.root, spans, pos)
+        if any(
+            checksum(layer.asset(self.store.root)) != self.snapshot["assets"][layer.path]
+            for layer in self.layers
+            if layer.path
+        ):
+            raise ValueError("Ambience layer changed. Reload and review the new revision")
+
     def produce(self, redo: list[str] | None = None):
         self.require("approved for generation", "generated", "quality checked", "human reviewed")
         if self.issues:
@@ -550,6 +581,7 @@ class Production:
                 self.voice.preflight()
                 if self.renderer is audio.render:
                     audio.preflight()
+        self._preflight_layers(self.voice.paid and plan["uncached"] > 0)
         takes = {**self.state["takes"], **{name: uuid4().hex for name in redo or ()}}
         before = now()
         generated = []

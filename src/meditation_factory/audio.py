@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal, Self
 
 import numpy as np
@@ -368,6 +369,22 @@ def _run(*args: str) -> str:
     if proc.returncode:
         raise ValueError(f"FFmpeg failed: {proc.stderr[-600:]}")
     return proc.stderr
+
+
+def preflight_layers(layers, cfg, root, spans, frames):
+    """Exercise the real decoders and placements before requesting metered speech."""
+    if any(layer.kind == "stem" for layer in layers):
+        with TemporaryDirectory() as tmp:
+            scenes.combine(layers, cfg, Path(tmp) / "bed.wav", root, spans, frames)
+        return
+    for layer in layers:
+        if layer.kind == "file":
+            data = _texture(layer, cfg.rate, root)
+            if not np.isfinite(data).all():
+                raise ValueError("Invalid ambience audio")
+            # The generator validates each selected excerpt, including silent cuts.
+            for _ in _placements(layer, data, spans, frames, cfg.rate):
+                pass
 
 
 def preflight() -> None:

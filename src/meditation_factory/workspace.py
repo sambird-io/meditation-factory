@@ -216,6 +216,10 @@ class Store:
         totals = self.totals(job)
         if not extra.is_finite() or extra < 0 or not cap.is_finite() or cap < 0:
             raise ValueError("Invalid reservation or spending limit")
+        # Reading the ledger remains mandatory. Historical liability is not
+        # a new charge. A later cache miss must still reserve a positive amount.
+        if not extra:
+            return
         if Decimal(totals["job_exposure_usd"]) + extra > min(cap, self.cfg.budget.job_usd):
             raise ValueError("Job spending limit exceeded")
         if Decimal(totals["month_exposure_usd"]) + extra > self.cfg.budget.month_usd:

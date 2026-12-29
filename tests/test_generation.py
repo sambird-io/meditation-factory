@@ -327,3 +327,116 @@ def test_only_transmitted_edits_invalidate_elevenlabs_requests(tmp_path, monkeyp
     assert changed[0] != first[0] and changed[1] == first[1]
     profile.speed = 0.98
     assert all(a != b for a, b in zip(keys(), changed, strict=True))
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["silent", "short", "channels", "nan", "changed", "deleted", "late", "early", "empty_event"],
+)
+def test_invalid_bed_stops_before_the_first_reservation(job, tmp_path, fault):
+    import numpy as np
+    import soundfile as sf
+
+    setup = job()
+    x = np.linspace(-0.1, 0.1, 24000, dtype=np.float32)
+    y = x.copy()
+    if fault == "silent":
+        y *= 0
+    elif fault == "short":
+        y = x[:480]
+    elif fault == "channels":
+        y = np.column_stack((x, x, x))
+    elif fault == "nan":
+        y[0] = np.nan
+    elif fault == "empty_event":
+        y[:18000] = 0
+    path = tmp_path / "source.wav"
+    sf.write(path, y, 24000, subtype="FLOAT")
+    placements = []
+    if fault in {"late", "early", "empty_event"}:
+        placements = [
+            audio.Placement(
+                after_segment=2 if fault == "late" else 1,
+                offset_s={"late": 30, "early": -30}.get(fault, 0),
+                duration_s=0.5,
+                fade_s=0.1,
+            )
+        ]
+    setup.store.cfg.beds["quiet"] = [
+        audio.Layer(kind="file", path="source.wav", license="synthetic", placements=placements)
+    ]
+    p = authorize(Production(setup.store, setup.m, providers={"metered": Metered}))
+    if fault == "changed":
+        sf.write(path, -x, 24000, subtype="FLOAT")
+    elif fault == "deleted":
+        path.unlink()
+    before = p.file.read_bytes()
+    with pytest.raises(ValueError, match="(?i)ambience|layer|audio"):
+        p.produce()
+    assert not Metered.calls and not p.costs()["attempts"]
+    assert p.file.read_bytes() == before
+
+
+def test_preflight_checks_full_printed_stem_without_rejecting_silence(tmp_path):
+    import numpy as np
+    import soundfile as sf
+
+    rate = 48000
+    bed = tmp_path / "stem.wav"
+    layer = audio.Layer(kind="stem", path=bed.name, level_db=-12, duck_db=0, license="fixture")
+    data = np.zeros((rate, 2))
+    sf.write(bed, data, rate, subtype="FLOAT")
+    audio.preflight_layers([layer], audio.Mastering(), tmp_path, [(0, rate)], rate)
+    data[377, 0] = np.nan
+    sf.write(bed, data, rate, subtype="FLOAT")
+    with pytest.raises(ValueError, match="stem"):
+        audio.preflight_layers([layer], audio.Mastering(), tmp_path, [(0, rate)], rate)
+
+
+@pytest.mark.parametrize("mode", ["other_free", "same_free", "cached_only"])
+def test_zero_cost_jobs_allowed_after_prior_spend(job, tmp_path, mode):
+    p = authorize(job())
+    p.produce()
+    assert len(Metered.calls) == 2
+    old = read(tmp_path / "workspace.json")
+    cfg = {"voices": old["voices"]} if mode == "cached_only" else {}
+    save(tmp_path / "workspace.json", cfg)
+    m = p.m.model_copy(update={"id": "other"}) if mode == "other_free" else p.m
+    q = Production(
+        Store(tmp_path),
+        m,
+        renderer=test_pipeline.fake_render,
+        providers={"metered": Metered} if mode == "cached_only" else None,
+    )
+    q.review("editor")
+    assert Decimal(q.estimate()["estimated_usd"]) == 0
+    q.authorize(Decimal(0))
+    q.produce()
+    assert len(Metered.calls) == 2
+    if mode == "cached_only":
+        with pytest.raises(ValueError):
+            q.produce(["s01"])
+        assert len(Metered.calls) == 2
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_provider_identity_is_bound_to_authorisation_and_response(job, when):
+    class Switch(Metered):
+        selected = "original"
+
+        def identity(self):
+            return self.selected
+
+        def speak(self, line, path):
+            self.selected = "other"
+            return super().speak(line, path)
+
+    setup = job()
+    p = authorize(Production(setup.store, setup.m, providers={"metered": Switch}))
+    if when == "before":
+        p.voice.selected = "other"
+    with pytest.raises(ValueError, match="changed"):
+        p.produce()
+    assert not list(p.cache.glob("*.wav"))
+    assert len(Metered.calls) == (0 if when == "before" else 1)
+    assert p.costs()["pending_requests"] == len(Metered.calls)
