@@ -4,7 +4,7 @@ A local, provider-independent production engine for guided meditation. Start wit
 
 **Pre-release · Python 3.11+ · macOS and Linux.** The offline provider makes timing tones. The ElevenLabs adapter is tested against a simulated transport. Authorised private recordings have exercised the import and review path. Human reference acceptance remains open.
 
-[![Architecture showing the private workspace, optional voice provider, review gates and approved catalogue](docs/architecture.svg)](docs/architecture.md)
+[![Architecture showing the private workspace, optional voice provider, review gates and approved catalogue](docs/architecture.svg)](docs/ARCHITECTURE.md)
 
 For recorded speech and full-length stereo layers, see [voice editing and soundscapes](docs/production-audio.md) and the [versioned example](examples/production-profile.json). The example uses local fixtures and has no paid provider.
 
@@ -77,7 +77,7 @@ Edit the resulting JSON in your preferred text editor. A blank line separates im
 - [Writing and safety](docs/editorial.md) explains the editable format, review rules and evidence.
 - [Audio guide](docs/audio.md) explains source preparation, licensing and technical measurements.
 - [Provider research and cost model](docs/research.md) covers speech choices, storage and playback.
-- [Architecture and integration](docs/architecture.md) describes private workspaces, providers and catalogue v1.
+- [Architecture and integration](docs/ARCHITECTURE.md) describes private workspaces, providers and catalogue v1.
 - [Delivery record and roadmap](docs/plan.md) lists completed checks and release gates.
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 

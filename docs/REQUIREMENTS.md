@@ -1,0 +1,17 @@
+# V1 requirements
+
+Scope frozen on 29 December 2026 after exercising the published checkout and its local successor. [Acceptance](ACCEPTANCE_CRITERIA.md) defines the checks. [Status](DELIVERY_STATUS.md) records the evidence. Changes to this scope need a reproduced defect, a security concern or a feasibility decision in the [decision log](DECISIONS.md).
+
+| ID | Required behaviour |
+| --- | --- |
+| R1 | Versioned text or JSON inputs specify ID, version, title, description, audience, objective, category, language, target time, speech and rests. Named voice, bed and mastering settings live in the private workspace. Validate schemas, references, timing and pronounced text before spend. Provide original examples and useful errors. |
+| R2 | A local Python CLI and interchangeable adapters support offline timing tones, recorded mono takes and metered ElevenLabs PCM. Keep empty budgets at zero, estimate uncached characters and charges, reserve every paid attempt, bound retries, handle interruptions and show pending, reserved and reported amounts separately. Batch generation is sequential. |
+| R3 | Reuse intact takes across unaffected changes. Permit a single retake or replacement and resume after failure. Rebuild the mix for changed inputs. Verify prompt identity and media integrity. Reproduce the same deliveries when speech bytes, processing and tools are pinned. |
+| R4 | Schedule voice, independent silence and optional licensed or procedural ambient layers. Protect fixed pauses and guided action bounds. Process and fade edits, balance speech and ambience, master to configured loudness and peak ceilings, and check both the WAV master and decoded MP3. |
+| R5 | Check required metadata, missing and duplicate segments, silence, actual pauses, duration, level consistency, corrupt files, peaks, costs and exported bytes. Audit real MP3s against independent timed transcription, retain disagreement and review possible mispronunciations in context. |
+| R6 | Separate validation, rendering, QA pass or failure, pending human review, independent listening, approval, export and retirement. Never treat automation as listening. Recheck current files, findings, roles and commercial permissions before release and delivery. Keep timing exercises isolated. |
+| R7 | Export a machine-readable catalogue with public description, identifiers, version, category, audience, language, duration, narrator disclosure, approval, licence and production provenance, asset references and SHA-256. Keep credentials, profiles, private notes, evidence, unlicensed media and proprietary material outside the source tree and consumer index. |
+| R8 | Support controlled voice comparisons, measured phrase pace and intentional silence. Start a British English trial around 85–105 spoken words/minute and adapt by practice. Judge warmth, ease, breathing, continuity and authenticity with people. Never imitate a named person or infer quality from the meter. |
+| R9 | Prove a clean install, offline and mocked-provider paths, tests, CI, dependency and secret checks. Provide five original **private** review jobs across morning grounding, difficult emotions, letting go, evening reflection and deep relaxation. Include specs, manifests, costs, QA, listening media where permitted and explicit status. |
+
+No server, app integration, new platform, rights procurement or automated release in V1. Live provider validation depends on account access, approved budget and usage rights. A technical pass does not clear content for distribution.
