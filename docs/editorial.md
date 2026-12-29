@@ -4,13 +4,15 @@ Start with [A Gentle Start](../examples/demo/a-gentle-start.json). Read the spok
 
 ## Editing the manifest
 
-Each JSON file describes one script and arrangement. Keep it in a private, versioned workspace. The engine can expose the complete schema with `python -c 'import json, meditation_factory.scripts as s; print(json.dumps(s.Manifest.model_json_schema(), indent=2))'`.
+Each JSON file describes one script and arrangement. Keep it in a private, versioned workspace. Print the full contract with `meditate schema manifest`. Use `meditate -w "$studio" plan ID` to check the script in its editorial context.
 
 | Fields | Creator decision |
 | --- | --- |
 | `id`, `version` | Keep the stable slug across releases. Increment the positive integer for each new edition. Slugs use 1–80 lower-case ASCII letters, digits, underscores or hyphens, beginning with a letter or digit. |
 | `brief`, `prompt_version`, `objective` | Preserve the original request, how the text was prepared and the emotional intention. Revise the objective to reflect the actual piece. |
 | `title`, `description`, `audience`, `language`, `category`, `tags`, `safety`, `artwork` | Check these as public copy. Use a language tag such as `en-GB`. Artwork is an optional public HTTPS address or relative catalogue path without credentials or query parameters. Supply the artwork separately. |
+| `credits` | Optional public `narrator`, `license` notice and `attribution` list. Keep private IDs, ledger references and reviewer names out. Editorial exclusions also apply to these fields. |
+| `calibration_wpm`, `arrival_s` | Start with `[85, 105]`. Use an authored arrival of 0–30 seconds only with guided timing. |
 | `narration`, `ambience`, `target_s` | Select named workspace profiles and the planned duration in seconds. |
 | `timing`, `purpose` | Use [guided timing](guided.md) for bounded actions across seven stages. Choose `natural` for conversational delivery with purpose-specific rests or `target` to distribute remaining time. Set morning, grounding, reflective, breathing or sleep. |
 | `opening`, `closing`, segment `direction` | Private notes for the performer and listener reviewing the take. The included speech adapter does not interpret freeform direction. Configure the mix fades separately. |

@@ -1,6 +1,6 @@
 # Provider choices and library economics
 
-Reviewed 19 December 2026. Prices in USD are planning inputs. Confirm the selected account, SKU, model, voice premium, taxes, region and rights before every paid run. No hosted generation or head-to-head listening test was performed.
+Provider comparison dated 19 December 2026. ElevenLabs [API pricing](https://elevenlabs.io/pricing/api) and the [speech request contract](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) rechecked 29 December 2026. Prices in USD are planning inputs. Confirm the selected account, SKU, model, voice premium, taxes, region and rights before every paid run. The integration used a simulated transport. Hosted billing and live provider sound were unverified.
 
 ## Evidence and selection
 

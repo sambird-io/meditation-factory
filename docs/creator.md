@@ -16,7 +16,7 @@ Use [a guided score](guided.md) for explicit actions and minimum, preferred and 
 
 Edit `morning.json` directly. Read the [manifest guide](editorial.md). For exact text use `new another-id "Intent" --script path.txt --seconds 300`. Verify names and pronunciation. Keep commands out of spoken text. If the brief is sensitive, use a neutral command-line description and edit the private JSON afterwards to avoid shell history.
 
-Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering, budget, allowed reviewer names and destinations. Missing keys use defaults. Unknown keys fail validation. Print the full configuration schema with `python -c 'from meditation_factory.workspace import Workspace; import json; print(json.dumps(Workspace.model_json_schema(), indent=2))'`.
+Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering, budget, allowed reviewer names and destinations. Missing keys use defaults. Unknown keys fail validation. Use `meditate schema workspace`, `meditate schema manifest` and `meditate schema catalogue` for the structural contracts. Run `plan ID` for cross-field and editorial checks.
 
 - Choose `narration` and `ambience` by profile key. For natural woodland use a licensed file as shown in [mixing](audio.md). Built-in rain and surf are synthetic.
 - Use `wpm` for timing prediction. In target mode flexible pauses share remaining time after measuring speech and deducting fixed gaps. The weights are `sentence_s` for short cues under eight words, `paragraph_s` for the final gap, and `reflective_s` otherwise. Only an explicit segment `pause_s` is an absolute duration. Long targets with sparse text can create long rests. Read the estimate.
@@ -48,6 +48,37 @@ meditate -w "$studio" list
 The `qa` output includes `transitions`. For each `listen_for` cue, start playback in the preceding sentence and listen through the pause. Open the returned paths in an audio player. Check the first and last phrase, every join and the full running order. With the default profile, editing one passage invalidates just that take. Recheck the new revision with review and authorize. To request a different performance of unchanged words use `render morning --redo s01` before final approval. A mock replay produces the same sound. Changing only a bed reuses the original cached narration. Explicit retakes are pinned to the current revision. Preserve their source IDs if moving to another revision.
 
 For a batch, append IDs to `estimate`, `review`, `authorize` or `render`. A cap applies **per ID and version**. Run sequentially in a single workspace. A command error stops the batch. Technical failures yield exit 1 and allow other renders to finish. Use `list` to inspect progress. Never bulk-approve final audio.
+
+## Production status
+
+Run `meditate -w "$studio" status morning` for a short result. The lifecycle reflects the selected input revision. A different script, profile or tool version can open a new draft. `list` shows the saved journals. `qa` checks the full file set, audit and current approvals. A render and its technical checks run in the same command.
+
+| Lifecycle | Evidence and next action |
+| --- | --- |
+| `draft` | Check the script, public fields, voice rights and plan before `review`. |
+| `validated` | The script was reviewed. Check `stage` to see whether generation was authorised. Estimate and approve any cumulative cap before rendering. |
+| `narration_ready` | Takes are available but the mix has yet to finish. Check timing with `inspect` and resume `render`. |
+| `qa_failed` | A mix exists and failed at least one technical check. Read `issues`. Fix the cause and repeat QA. |
+| `qa_passed` | The rendered media passed technical checks. Run the complete transcription audit for real speech. |
+| `awaiting_human_review` | The worksheet and audio are ready. An independent listener must resolve every word and cue and complete the rubric. |
+| `human_reviewed` | Prepare a fresh `clearance` form. Require the evidence and separate approval before release. |
+| `approved` | Current review and permissions passed. Obtain release authority before `publish`. |
+| `published` | The local catalogue includes this build. Revalidate it and synchronise only with authorised destinations. |
+| `retiring` or `retired` | Resume an interrupted withdrawal or keep the archived files for audit. |
+
+Authorising a retake returns a passed job to `validated`. The previous build remains available for inspection until the replacement passes preflight and starts. A failed preflight leaves the selected takes and build intact.
+
+The timing exercise uses `sandbox_human_reviewed`, `sandbox_approved` and `sandbox_exported`. Look at `mock` and `release_approved` as well. Original `quality.json` records the result at render time. A fresh `qa` command can withhold approval for changed evidence, new findings, an expired permission or a broken catalogue. Treat any nonzero exit as a stop for that gate.
+
+## Reading the spend report
+
+`estimate` reports missing characters, `estimated_usd` for one attempt and `with_retries_usd` for the configured maximum. Check `cost ID` before raising a cap. Each attempted request is reserved **before** the provider call. An HTTP failure, a timeout, an interrupted write or an unconfirmed bill can leave a pending reservation. A reservation is a limit on planned spend. Actual provider billing must be reconciled separately.
+
+- `job_reserved_usd` and `month_reserved_usd` sum reservations. Exposure uses the higher of the reservation and any reported USD charge per attempt. A discount never silently unlocks budget. The month is UTC.
+- `reserved_usd_per_minute` divides the cumulative job reservations by `duration_s` in minutes. The live ledger uses `duration_basis: target` so that an operator without the voice credentials or a finished render can still reconcile a job. The build’s `costs.json` uses `duration_basis: rendered`. These figures can differ considerably for natural timing.
+- `reported_usd` can be null. The ElevenLabs adapter preserves available request IDs and character costs in private usage records. It assigns no invoice value to those headers. `cost` needs the manifest and workspace but no speech credentials.
+- An exact cached or free render can use a zero cap even when historical spending exceeds a reduced ceiling. Any new paid request needs room under all three limits. An explicit retake is new work. Use `estimate ID --redo SEGMENT`, `authorize ID --redo SEGMENT --max-usd AMOUNT` and `render ID --redo SEGMENT` after checking the price.
+- A batch processes jobs sequentially. A stop does not undo earlier jobs. Check each journal and ledger, reconcile uncertain calls and resume only incomplete jobs. Never delete a reservation to create headroom.
 
 ## When a wash of sound follows the voice
 
@@ -109,7 +140,7 @@ meditate -w "$studio" preview a-gentle-start
 
 4. Complete the [word audit](#audit-the-finished-mix) and record an actual listening assessment using the rubric below. Confirm pronunciation, pace, ambience and rights before signing off. Archive the approved reference and review notes. Compare later releases to it at matched volume before scaling production.
 
-Speed affects the API. Warmth, breath, intonation, opening, closing and free-text direction are human notes. Pronunciation replacements are literal, case-sensitive whole words or phrases sent to synthesis. Verify the spoken result against the original transcript.
+Speed affects the API. Warmth, breath, intonation, opening, closing and free-text direction are human notes. Pronunciation replacements match whole words or phrases without regard to case. The longest match wins. The engine applies each replacement once and sends the resulting text to synthesis. Verify the spoken result against the original transcript.
 
 ## Listening and release
 
@@ -127,13 +158,23 @@ meditate -w "$studio" publish morning --sandbox
 
 ### Authorised distribution and withdrawal
 
-Only after the real session passes [all release checks](#audit-the-finished-mix) and the owner has authorised distribution, use `publish a-gentle-start` for that licensed session. Only offer the live catalogue to consumers. To withdraw a version, use `retire a-gentle-start` while its manifest and settings are current. Retirement removes the listing. Revoke any CDN or direct file access separately. Increment the manifest version before a replacement. Reopen older revisions using their saved inputs and original environment.
+Only after the real session passes [all release checks](#audit-the-finished-mix) and the owner has authorised distribution, use `publish a-gentle-start` for that licensed session. Only offer the live catalogue to consumers. To withdraw a version, use `retire a-gentle-start` while its manifest and settings are current. If the original manifest, voice settings or credentials are unavailable, use `meditate -w "$studio" retire a-gentle-start --version 1` with the correct live version. This path uses the local catalogue and private receipt. Retirement removes the listing and preserves the immutable files. Revoke any CDN or direct file access separately. Increment the manifest version before a replacement. Reopen older revisions using their saved inputs and original environment.
 
 ## Recovery
 
-A failed command returns JSON on stderr and exit 2. Fix the cause before retrying. Run `render` again without a redo flag after interruption. Valid completed clips are reused. A corrupt or incomplete cached take blocks production. Recover the original matching WAV and receipt from backup or explicitly regenerate just the affected synthesised segment after checking costs. Preserve the broken pair for investigation. A pending request might have been billed. Reconcile with the provider before retrying. All attempted reservations remain counted, even on failure. Use `authorize` again only after approving any increase. Editing workspace settings creates a new revision. Archive the entire workspace including hidden state before migration. Never remove the ledger to bypass a limit.
+Retain a backup of the complete private tree and the original executable before switching engine versions. A new engine opens a distinct revision. Restore the original environment to administer old approvals. Rebuild older catalogues in a separate studio and collect fresh evidence before migrating them. Copying an old approval or budget ledger into a fresh state is unsafe. Keep original charges accounted for when setting new caps.
+
+When restoring a cache, keep the WAV with its original JSON receipt. V1 binds the pair to its key. A legacy receipt may lack this field. Recover the work using the earlier engine, or reimport a documented source as a recording. For fresh paid synthesis, use the explicit retake sequence above with new permission. Mixing revisions does not grant permission to generate again.
+
+For an interrupted publication, repeat `publish` with the same revision and destination, or withdraw the version. An interrupted retirement can be resumed using the same command. A missing index after a prior export needs restoration from backup. Never replace a lost catalogue with an empty one.
+
+A failed quality or approval check returns a report with exit 1. Operational errors return JSON on stderr and exit 2. Fix the cause before retrying. A malformed `state.json` needs its matching revision restored from a verified backup. Keep the damaged copy for investigation. Preserve the live usage ledger and reconcile any requests made since the backup. Run `render` again without a redo flag after interruption. Valid completed clips are reused. A corrupt or incomplete cached take blocks production. Recover the original matching WAV and receipt from backup or explicitly regenerate just the affected synthesised segment after checking costs. Preserve the broken pair for investigation. A pending request might have been billed. Reconcile with the provider before retrying. All attempted reservations remain counted, even on failure. Use `authorize` again only after approving any increase. Editing workspace settings creates a new revision. Archive the entire workspace including hidden state before migration. Never remove the ledger to bypass a limit.
 
 ## Choosing pace
+
+For an initial British English audition use a short representative passage covering a question, a return after a pause and an ending. Try two or three authorised voices with identical copy and settings. Compare without music at matched loudness. Listen for an easy accent, natural vowels, a warm return, comfortable pace and an unobtrusive breath. Reject distracting speech before ordering more. A speed parameter is only a starting point.
+
+Start around 85–105 spoken words per minute. `calibration_wpm` sets the two integer bounds for a script. The cue is advisory. `pacing.phrase_wpm` uses measured speech spans and removes authored rests and holds. `programme_wpm` includes the whole recording. Inspect faster individual passages even when the average is in range. Rephrase or replace them as needed. See [timing evidence](audio.md#timing-evidence).
 
 For new briefs without a requested duration, the factory uses natural timing. A minute count in the brief, `--seconds` or an existing manifest without `timing` selects target timing. Override with `--timing natural --purpose morning`. The natural plan treats `target_s` as an estimate. It measures rests separately from speaking rate. See [purpose guides](audio.md#natural-timing). Start with a normal reading, compare a repeat and change one setting at a time before ordering the full script.
 
@@ -182,7 +223,7 @@ meditate -w "$studio" qa morning --require-approval
 meditate -w "$studio" history morning
 ```
 
-The listener name must match the form. Only proceed after a real review. A new render requires a fresh audit and full listening pass. Re-running audit also clears the current approval. The notes-only demo path is limited to mock tones in the sandbox.
+The listener name must match the form. Only proceed after a real review. A new render requires a fresh audit and full listening pass. Running the audit again is allowed on a quality-checked, human-reviewed or approved build before publication. It clears the current listening and approval decisions. For a published release, start a new edition before changing the audio. The notes-only demo path is limited to mock tones in the sandbox.
 
 ## Correct a passage and retain the lesson
 

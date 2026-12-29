@@ -1,4 +1,6 @@
-# Delivery plan and handover
+# Historical delivery plan
+
+These checkpoints record earlier decisions and results. Use [delivery status](DELIVERY_STATUS.md) for V1, [acceptance criteria](ACCEPTANCE_CRITERIA.md) for the current gates and the [creator guide](creator.md) for operating instructions.
 
 Use a single installable Python CLI. Keep narrative, direction and mix decisions in validated JSON. Start with a local draft, timing mock and deterministic mix, take the same contract through a metered speech adapter, then verify the boundary between private work and public packages.
 

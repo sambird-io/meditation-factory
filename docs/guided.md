@@ -11,7 +11,10 @@ studio="$(mktemp -d)"
 meditate -w "$studio" init
 meditate -w "$studio" score one-sound --source examples/one-sound.score
 meditate -w "$studio" plan one-sound
+meditate -w "$studio" status one-sound
 ```
+
+`score` compiles the text to the same JSON contract shown by `meditate schema manifest`. `plan` validates without authorising any synthesis. `status` shows which revision is active. See the [lifecycle](creator.md#production-status) and [timing evidence](audio.md#timing-evidence).
 
 The first five lines are the title, seconds and purpose on one line, private brief, public description and private objective. The available purposes are `grounding`, `morning`, `reflective`, `breathing` and `sleep`. Add optional `@safety` lines for public listening advice. If an exit is important within the practice, speak it too.
 

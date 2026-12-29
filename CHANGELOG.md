@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.8.0 · Unreleased
+## 1.0.0 · V1 delivery branch
+
+- Print the three JSON Schemas and inspect production status from the CLI.
+- Check request identity, returned PCM, source media, verified caches and prospective costs before spending. Keep paid attempts reserved across ambiguous failures. Permit zero-cost work with a zero cap.
+- Reopen narration to check clip presence, repeats and exact gaps. Report speech pace separately from programme pace, excluding recorded edits that insert silence.
+- Bind approval and catalogue entries to public credits, permissions, source hashes and current human decisions. Recheck the full index and its receipts before transfer. Support withdrawal by ID and version after voice access ends.
+- Exercise a fresh wheel, deterministic batches and rejected releases in CI. The optional `ffmpeg` extra supports machines without a system binary.
+- Distinguish equal-length mock phrases, protect the active build on codec preflight failure, reject damaged journals and label the duration used for unit costs.
+- For existing studios, preserve the complete private tree, hidden ledger, original tools and permissions before migration. Read [migration and recovery](docs/creator.md#recovery) first. V1 does not promote prior reviews.
+
+## 0.8.0 · Recovered development checkpoint
 
 - Add local speech comparisons, reversible gain and colour controls, and selective repairs on prepared recordings. Keep the detector separate from the editor's treatment decisions.
 - Reserve a guided arrival and mix full-length stereo layers with independent gains. Protect rests from one-shot tails and check unexpected residual sound against the calibrated bed in both deliveries. See [production audio](docs/production-audio.md) for compatibility and verification.

@@ -32,6 +32,21 @@ Use `quiet` when the environment or subject merits full silence. Rain and surf a
 
 Record creator, source URL, licence, evidence of acquisition and obligations in your private records. The `license` field requires a nonblank reference. Verification and any required attribution belong to the publisher. [Freesound](https://freesound.org/help/faq/) has varying asset licences, including non-commercial restrictions. [A Sound Effect's standard agreement](https://www.asoundeffect.com/license-agreement/) covers certain synchronised uses including voice productions and apps, with restrictions. Check each library, seat count and intended distribution before use. Keep raw stems and loops private. No vendor audio ships with this project.
 
+## Timing evidence
+
+`quality.json` contains two timing checks. Use both when diagnosing a short rest.
+
+- `pause_checks` reopens the mono narration stem. It verifies the initial arrival, each resampled clip length, audible data, repeated identical spans and exact zeros in each inserted gap, including the ending. `expected_frames` and `actual_frames` must agree after rounding each requested gap to the nearest sample. A field recording can continue in a separate stem. This exact test applies to the narration stem alone.
+- For a guided score, `pacing.rests` measures the time from the estimated end of one passage to the next onset or end of the piece. It includes quiet clip edges. `heard_s` must be within the written bounds with 80 ms allowance for two 40 ms activity windows. Soft sounds can move those boundaries. Check the listener's experience of time in the finished MP3.
+
+`phrase_wpm` divides the script word count by total active phrase spans in minutes. It includes ordinary hesitation between words and subtracts known inserted holds inside prepared recordings. `programme_wpm` uses the full running time. `inserted_s` includes scheduled gaps and prepared holds. The initial arrival is separate. A reader with 100 words in 60 seconds of phrases and 60 seconds of space has a phrase rate of 100 wpm and a programme rate of 50 wpm.
+
+`calibration_wpm` defaults to an initial English range of 85–105. The purpose guide can independently flag a pace or a long gap. Compare `pacing.passages` with the text and audition the returns at normal playback speed. Adjust sentence shape, performance and space before trying another render. A figure in range cannot establish whether a voice sounds at ease.
+
+## Repeating a render
+
+Pin the engine, dependencies, codec build, platform, source bytes and profile settings. Preserve the same cached performances. Compare `master.wav`, `mobile.mp3` and `transcript.txt` by SHA-256. The private floating-point working stems may carry a creation timestamp in a WAV `PEAK` chunk. For those, compare sample rate, channel count, frame count and decoded samples. Keep the original file hashes for tamper detection. Fresh build IDs, timestamps, ledger entries and review records deliberately differ. A fresh online synthesis is a new performance even with the same text.
+
 ## Listening across a pause
 
 Use the private quality report as a cue sheet. `takes` follows script order. Each entry in `transitions` points to the incoming segment (counting from one). `at_s` approximates its first audible sound. `gap_s` includes quiet material at both clip edges as well as the programmed pause. The estimate uses 40 ms windows within 32 dB of the 95th percentile of nonzero frame power. Breath, room noise and soft consonants can affect the boundaries.
@@ -47,7 +62,7 @@ The following thresholds are starting points for listening, based on a single na
 | return | Measured gap reaches the purpose's practice pause, allowing 80 ms for frame boundaries | Does the first phrase come in too quickly or forcefully? |
 | brisk passage or sentence | At least seven English words and over 110% of the purpose's upper pace guide | Are the words clear and connected, including the end of the thought? |
 
-The last two cues come from `pacing.passages` and the full word audit. Rates include pauses inside the measured span. Passage timing uses signal edges. For multi-sentence passages the audit also estimates individual rates from matching words, extending outer boundaries to include the measured onset or release. Treat recognition timing as approximate. Missing, displaced and unreliable boundaries require manual attention. The audit skips affected word measurements and adjacent gap estimates so that a misplaced word cannot turn speech into a breath alarm. Recheck the original in context.
+The last two cues come from `pacing.passages` and the full word audit. Sentence estimates include pauses inside the measured span. Passage rates subtract known preparation holds. Passage timing uses signal edges. For multi-sentence passages the audit also estimates individual rates from matching words, extending outer boundaries to include the measured onset or release. Treat recognition timing as approximate. Missing, displaced and unreliable boundaries require manual attention. The audit skips affected word measurements and adjacent gap estimates so that a misplaced word cannot turn speech into a breath alarm. Recheck the original in context.
 
 Pitch uses normalised autocorrelation on strong frames in a 65–350 Hz search range. Insufficient periodic evidence gives a null reading. Whisper, unusual registers and harmonics can defeat this estimate. Different vowels and consonants can change the tone cue. These measures summarise whole takes and may miss a change within a passage. A cue never retunes audio, changes a pause or grants listening approval.
 

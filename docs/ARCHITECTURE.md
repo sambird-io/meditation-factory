@@ -14,9 +14,9 @@ The hosted path is optional. A change to the bed or pauses can reuse verified sp
 
 **002 · Independent sources and immutable approvals.** A production is identified by slug, version and a SHA-256 of the validated script, workspace settings scoped to the chosen voice and bed, voice fingerprint, engine version and file-layer hashes. Edits open another draft. Reusing an exact snapshot reopens its prior state. The input includes profile names, model identifiers, briefing, prompt version, safety, asset licences and direction. Voice IDs stay in the environment. Preserve private records linking fingerprints to licences.
 
-**003 · Authorise before spend.** A separate cache key hashes provider identity, speech settings, spoken text, language, direction and any explicit retake token. It excludes mix, pricing, target length and pause settings. Only uncached speech is estimated. For each paid attempt the engine checks the approved cumulative ID/version cap, workspace job ceiling and UTC calendar-month ceiling. It atomically records a pending reservation before the request. A successful return adds reported usage. There is no automatic refund for ambiguous failures. Bounded retries use a new reservation with exponential backoff. A crash after a remote call and before cache persistence can still cause a second charge. Reconcile first.
+**003 · Authorise before spend.** Take keys bind provider identity, synthesis inputs and any explicit retake token. ElevenLabs binds the actual request body, including the pronounced text, model, voice settings, configured dictionary versions and requested neighbouring context. Local direction, pace estimates, the mix, rate card and pauses stay out of that request. A provider without a specialised cache contract uses the full line. Only uncached speech is estimated. For each paid attempt the engine checks the approved cumulative ID/version cap, workspace job ceiling and UTC calendar-month ceiling. It atomically records a pending reservation before the request. A successful return adds reported usage. There is no automatic refund for ambiguous failures. Bounded retries use a new reservation with exponential backoff. A crash after a remote call and before cache persistence can still cause a second charge. Reconcile first.
 
-**004 · Technical and human gates.** Draft → script reviewed → approved for generation → generated → quality checked → human reviewed → approved → published → retired. A failed check blocks listening sign-off. Rerendering before approval clears the current build and requires another review. Approving requires successful QA and unchanged output hashes. Publishing repeats verification, copies only selected public assets via a staging directory, then atomically updates the catalogue. A repeated export is idempotent for an identical version. A conflict requires a new version. Retirement leaves old files intact for audit. Mock publications use a separate sandbox.
+**004 · Technical and human gates.** Draft → script reviewed → approved for generation → generated → quality checked → human reviewed → approved → published → retired. A failed check blocks listening sign-off. Rerendering before approval clears the current build and requires another review. Approving requires successful QA and unchanged output hashes. Publishing verifies again and stages only the permitted assets. It persists a private proof and state before switching the catalogue index. Retry an interrupted publication against the same build. A repeated export is idempotent for an identical version. A conflict requires a new version. Retirement leaves old files intact for audit. Mock publications use a separate sandbox.
 
 ## Disk layout
 
@@ -24,6 +24,7 @@ The hosted path is optional. A change to the bed or pauses can reuse verified sp
 | --- | --- |
 | `workspace.json`, `<id>.json`, optional beds | Private versioned inputs. No secrets. |
 | `.factory/usage/*.json` | One immutable reservation amount per attempt with pending or completed status. Shared across revisions. |
+| `.factory/proofs/` | Private export receipts linking published items to current approvals. |
 | `private/takes/` | Checksum-verified mono PCM cache and provider usage. |
 | `private/<id>/v<n>/<revision>/` | Inputs, state, events and per-build stems, master, MP3, transcript, quality and cost reports. |
 | `sandbox/` | Test catalogue, kept away from applications. |
@@ -36,8 +37,8 @@ Configure the private and published directory names through `storage` and `publi
 Use installed Python code in a private launcher. Configuration cannot dynamically import arbitrary code.
 
 - Implement `scripts.DraftProvider` or supply a validated manifest. Use `scripts.ContentCheck` functions in `Production(checks=(review, your_check), ...)`. Include the standard review. Models with external spend need their own explicit pre-authorisation and accounting.
-- Pass `providers={"custom": YourVoice}` to `Production`. A factory accepts `Profile` and returns a `Voice`. Provide a stable non-secret identity, pure USD estimate per line, preflight and mono WAV synthesis. Return non-secret usage only. Set `paid` truthfully, use `TransientError` only for retryable failures and version the identity when behaviour changes.
-- Supply a licensed generator output as a file layer. For different processing inject an `engine.Renderer`. It accepts ordered speech and gaps, layer specs, mastering settings, output directory, workspace and title. Preserve the master, MP3, stems and QA contract. Pin the launcher version and revise content when swapping custom code.
+- Pass `providers={"custom": YourVoice}` to `Production`. A factory accepts `Profile` and returns a `Voice`. Provide a stable non-secret identity, pure USD estimate per line, preflight and mono WAV synthesis. An optional `cache_input(line)` must include every parameter that can affect the synthesised samples. Return non-secret usage only. Set `paid` truthfully, use `TransientError` only for retryable failures and version the identity when behaviour changes.
+- Supply a licensed generator output as a file layer. For different processing inject an `engine.Renderer`. It accepts ordered speech and gaps, layer specs, mastering settings, output directory, workspace and title. If used, also accept `trims_db` and `arrival_s` as keywords. Preserve the master, MP3, stems and QA contract. Pin the launcher version and revise content when swapping custom code.
 - Implement `delivery.Destination` for storage and publication. `sync` verifies live asset paths and hashes before calling `put`. Publish the catalogue last and keep previous assets available until consumers switch. An example using `Directory` is below. Call integrations under a single writer. Python entry points do not acquire the CLI lock for you.
 
 ## Private application recipe
@@ -56,9 +57,21 @@ sync(Store(Path("private-studio")), Directory(Path("app-assets")))
 
 Read UTF-8 `catalogue.json` as an object with integer `schema_version: 1` and `items`. Each item has `id`, positive integer `version`, `title`, `description`, `language`, `category`, `audience`, `tags`, `duration_s`, `safety`, nullable `artwork`, `accessibility` (transcript and synthetic voice flags), `status` and `assets`. Each asset has a relative path and lowercase SHA-256. The local export also includes per-version `item.json`. Optional artwork references need separate hosting. Multiple versions may coexist. Choose the highest published version per ID unless the client pins a release. Refresh the whole list to honour withdrawals.
 
+The V1 writer adds four required fields. `meditate schema catalogue` prints the structural schema. Use a freshly verified live directory and reject unexpected, duplicate or malformed items before updating a client.
+
+| Field | Meaning |
+| --- | --- |
+| `narrator` | Public `credit`, `language` and `kind` (human, synthetic or timing-tone). An imported recording can be synthetic. |
+| `approval` | `approved` for published material. A sandbox item has `test_only`. |
+| `licensing` | A public `notice`, ordered `attribution` list and `valid_through`. Live items use the earliest inclusive UTC date or `perpetual`. Test items carry no permission date. |
+| `provenance` | `engine_version`, `build` and `source` (recording, synthesis or mock). |
+
+This reader selects current versions from a trusted directory after a full sync. Production clients should use the same checks on refresh and stop playing withdrawn or expired releases.
+
 ```python
 import hashlib
 import json
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 root = Path("app-assets").resolve()
@@ -66,10 +79,17 @@ catalogue = json.loads((root / "catalogue.json").read_text(encoding="utf8"))
 if catalogue["schema_version"] != 1:
     raise ValueError("Unsupported catalogue")
 latest = {}
+seen = set()
+today = datetime.now(UTC).date()
 for item in catalogue["items"]:
-    if item["status"] == "published" and item["version"] > latest.get(item["id"], {}).get(
-        "version", 0
-    ):
+    key = item["id"], item["version"]
+    if key in seen or item["status"] != "published" or item["approval"] != "approved":
+        raise ValueError("Invalid live entry")
+    seen.add(key)
+    end = item["licensing"]["valid_through"]
+    if end != "perpetual" and date.fromisoformat(end) < today:
+        raise ValueError("Expired permission")
+    if item["version"] > latest.get(item["id"], {}).get("version", 0):
         latest[item["id"]] = item
 for item in latest.values():
     for name in ("mobile.mp3", "transcript.txt"):
