@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.7.0 · Unreleased
+## 0.8.0 · Unreleased
+
+- Import seven-stage practices with `score`. Use `plan` before a reading and `inspect` on local takes. Guided timing protects each action between measured phrase edges and fits the target in whole frames.
+- Detect isolated sounds, recheck audible gaps, report loudness range and check stereo and mono playback. Keep local passage trims independent of speech generation.
+- Verify selected input profiles, prepared recordings, caches and delivered files. Preserve superseded review records. Restore previous evidence on a failed review write.
+- Add resumable offline listening, contextual time marks, a weighted seven-part rubric, explicit synthetic disclosure, distinct roles, safeguarding and build-specific permissions. Recheck the catalogue before transfer.
+- Keep workspace and catalogue schema 1. Preserve prior workspaces with their original tooling. A fresh render, audit, independent assessment and clearance are required to migrate an actual release.
+
+## 0.7.0 · Development checkpoint
 
 - Add `meditate benchmark` for local comparisons. Measure dynamics on the narration, WAV master and decoded MP3. Check changes across neighbouring passages and relative to the entire session.
 - Add optional passage-specific compression, limited tone matching and minimum and maximum voice range checks. Report actual processed take levels and check the finished files against the spread limit.

@@ -12,6 +12,8 @@ meditate -w "$studio" show morning
 meditate -w "$studio" estimate morning
 ```
 
+Use [a guided score](guided.md) for explicit actions and minimum, preferred and maximum time after each thought. Run `meditate -w "$studio" plan morning` for the script and estimated timing before preparing or generating audio.
+
 Edit `morning.json` directly. Read the [manifest guide](editorial.md). For exact text use `new another-id "Intent" --script path.txt --seconds 300`. Verify names and pronunciation. Keep commands out of spoken text. If the brief is sensitive, use a neutral command-line description and edit the private JSON afterwards to avoid shell history.
 
 Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering, budget, allowed reviewer names and destinations. Missing keys use defaults. Unknown keys fail validation. Print the full configuration schema with `python -c 'from meditation_factory.workspace import Workspace; import json; print(json.dumps(Workspace.model_json_schema(), indent=2))'`.
@@ -20,7 +22,7 @@ Edit `workspace.json` for brand, editorial rules, named voices, beds, mastering,
 - Use `wpm` for timing prediction. In target mode flexible pauses share remaining time after measuring speech and deducting fixed gaps. The weights are `sentence_s` for short cues under eight words, `paragraph_s` for the final gap, and `reflective_s` otherwise. Only an explicit segment `pause_s` is an absolute duration. Long targets with sparse text can create long rests. Read the estimate.
 - To shape the practice, give a flexible segment a positive `pause_weight` up to 120. It replaces its default weight. In target mode, if two flexible gaps have weights 2 and 5 they divide the available silence in that ratio. Use either a weight or a fixed `pause_s` per segment. Check the measured gaps in [the audio guide](audio.md#listening-across-a-pause).
 - Choose `tolerance_s` to allow small timing deviations. In target mode, if using entirely fixed pauses, make sure both the predicted and actual speech can fit. Leave a flexible gap to absorb variations.
-- Use `reviewers` to restrict names or leave empty for any named operator. Set `separate_approver` to require a different person from both editor and listener. Names are attestations on a trusted local machine.
+- Use `reviewers` to restrict names or leave empty for any named operator. Real recordings always require different people as editor, listener and approver. Both the initial script editor and the person clearing the final wording must be independent of the listener and the approver. One editor can do both editorial checks. The optional `separate_approver` switch extends separation of the approver to mock exercises. Names are local attestations. They provide no identity authentication.
 
 ## Optional speech context
 
@@ -76,7 +78,7 @@ Run `meditate -w "$studio" qa morning --require-approval` before a release hando
 ## First licensed reference
 
 1. Copy `examples/demo/a-gentle-start.json` into a private workspace. Review the script, rights and safety first. Audition an authorised British voice. Check service retention, rate, terms and availability of PCM. Agree a budget before proceeding.
-2. In the workspace replace `voices.default` with the profile below. Fill in the actual rights record. Set private environment variables `ELEVENLABS_VOICE_ID` and `ELEVENLABS_API_KEY` using a secret manager. The CLI never reads .env. The key is needed only for uncached generation.
+2. In the workspace replace `voices.default` with the profile below. Fill in the actual rights record. Leave `commercial_use` false for private auditions. Set it to true only after checking the commercial terms, plan, voice and intended distribution in a new production revision. Set private environment variables `ELEVENLABS_VOICE_ID` and `ELEVENLABS_API_KEY` using a secret manager. The CLI never reads .env. The key is needed only for uncached generation.
 
 ```json
 {
@@ -111,7 +113,11 @@ Speed affects the API. Warmth, breath, intonation, opening, closing and free-tex
 
 ## Listening and release
 
-Rate each dimension 1–5, noting a timestamp for any problem. Use 1 for intrusive or unsafe, 3 for usable with changes and 5 for ready to release. Check naturalness and breath, emotional connection, pace, authenticity, relaxation, pronunciation and intelligibility, ambience balance, technical finish and audience suitability. Listen on headphones and a phone. Resolve substantive concerns before approval. Record who reviewed and the actual findings.
+For every recorded or synthesised session go straight to [audit the finished mix](#audit-the-finished-mix). The assessment and clearance must match the current build. Listen on headphones and a phone, including the gaps before returns. Record timestamps for uncertainty, ask for a repair and repeat the review on the revised mix. A text note by itself cannot qualify a real recording.
+
+### Mock exercise only
+
+Use the following three commands only with the free timing tones from the example. They exercise the sandbox catalogue contract. They provide no evidence about a voice, a listener or a publishable recording.
 
 ```sh
 meditate -w "$studio" listen morning --by "Listener" --notes "${LISTENING_NOTES:?notes required}"
@@ -119,11 +125,13 @@ meditate -w "$studio" approve morning --by "Publisher"
 meditate -w "$studio" publish morning --sandbox
 ```
 
-Sandbox export tests the file contract for mocks. For an approved licensed release run `publish a-gentle-start` without that flag after its own listening review and approval. Only offer the live catalogue to consumers. To withdraw a version, use `retire a-gentle-start` while its manifest and settings are current. Retirement removes the listing. Revoke any CDN or direct file access separately. Increment the manifest version before a replacement. Reopen older revisions using their saved inputs and original environment.
+### Authorised distribution and withdrawal
+
+Only after the real session passes [all release checks](#audit-the-finished-mix) and the owner has authorised distribution, use `publish a-gentle-start` for that licensed session. Only offer the live catalogue to consumers. To withdraw a version, use `retire a-gentle-start` while its manifest and settings are current. Retirement removes the listing. Revoke any CDN or direct file access separately. Increment the manifest version before a replacement. Reopen older revisions using their saved inputs and original environment.
 
 ## Recovery
 
-A failed command returns JSON on stderr and exit 2. Fix the cause before retrying. Run `render` again without a redo flag after interruption. Valid completed clips are reused. A pending request might have been billed. Reconcile with the provider before retrying. All attempted reservations remain counted, even on failure. Use `authorize` again only after approving any increase. Editing workspace settings creates a new revision. Archive the entire workspace including hidden state before migration. Never remove the ledger to bypass a limit.
+A failed command returns JSON on stderr and exit 2. Fix the cause before retrying. Run `render` again without a redo flag after interruption. Valid completed clips are reused. A corrupt or incomplete cached take blocks production. Recover the original matching WAV and receipt from backup or explicitly regenerate just the affected synthesised segment after checking costs. Preserve the broken pair for investigation. A pending request might have been billed. Reconcile with the provider before retrying. All attempted reservations remain counted, even on failure. Use `authorize` again only after approving any increase. Editing workspace settings creates a new revision. Archive the entire workspace including hidden state before migration. Never remove the ledger to bypass a limit.
 
 ## Choosing pace
 
@@ -131,14 +139,15 @@ For new briefs without a requested duration, the factory uses natural timing. A 
 
 ## Import a continuous performance
 
-Select a voice profile with `provider` set to `recorded` and document its rights. Use a stable, distinct profile key per narrator. Keep a private receipt for any external spend. Importing existing audio makes no network calls and cannot account for costs charged outside the workspace. Prepare the recording before estimating or opening the job.
+Select a voice profile with `provider` set to `recorded` and document its rights. The default disclosure is synthetic even for WAV imports. Set `human_performance` to true only for a documented human reading with permission. `commercial_use` is a separate declaration and defaults to false. Use a stable, distinct profile key per narrator. Keep a private receipt for any external spend. Importing existing audio makes no network calls and cannot account for costs charged outside the workspace. Prepare the recording before estimating or opening the job.
 
 ```sh
 meditate -w "$studio" prepare morning --source reading.wav --windows cuts.json
+meditate -w "$studio" inspect morning
 meditate -w "$studio" estimate morning
 ```
 
-Use mono audio at 16 kHz or above. For three paragraphs a cuts file might contain `[[12.1,13.0],[21.4,22.2]]`. Supply one ordered window per join, at least 0.2 seconds long, verified by ear. The factory searches for 80 ms of quiet and applies short edge fades. The editor must verify the correct sentence falls either side. For a single passage omit the windows. Use the normal editorial review, authorisation with zero additional spend and render steps. Changing a recording opens a fresh revision.
+Use mono audio at 16 kHz or above. For three paragraphs a cuts file might contain `[[12.1,13.0],[21.4,22.2]]`. Supply one ordered window per join, at least 0.2 seconds long, verified by ear. The factory searches for 80 ms of quiet and applies short edge fades. The editor must verify the correct sentence falls either side. For a single passage omit the windows. Use the normal editorial review, authorisation with zero additional spend and render steps. Changing a recording opens a fresh revision. Replace a single recorded passage with `prepare morning --source new-read.wav --segment s01`. Inspect the surrounding rhythm and audition connected passages. Use `--redo` only for synthesis.
 
 ## Audit the finished mix
 
@@ -157,11 +166,19 @@ meditate -w "$studio" audit morning --evidence evidence.json
 
 An independent recogniser can supply the same JSON format. Include `audio_sha256`, a nonblank `recogniser` label and ordered `words` with `text`, `start` and `end` in seconds, and optional `confidence` from 0 to 1. Never fill the evidence from a prompt. A wrong file digest, non-finite numbers or impossible times block the audit.
 
-Open the returned private HTML beside its MP3. Play the entire meditation, then select each word to hear its context. Check every cue. Give a specific listening reason for each flag, mark corrections, record remaining concerns and download the assessment before closing. A blank form, missing decision, unresolved issue or score below four blocks progression. The worksheet contains private material. Keep downloaded files out of the public package.
+An independent human listener opens the private HTML beside its MP3. Follow the entire practice at normal speed first. Record the playback equipment and whether you would choose it again, with a reason. Mark a time to revisit it. Use **Save progress** before closing and load that draft on the exact same sheet. For a difficult passage use the corrections view. Keep all downloads private.
+
+Check each word against the performance in context and each cue against the experience of the practice. Explain every flagged word and every cue. Report any uncertainty and request repair. Each of the twelve diagnostic ratings must reach 4/5. The seven overall ratings also need specific evidence. Vocal realism and pacing each carry 20%, emotional presence and script each carry 15%, engineering, sound design and the complete experience each carry 10%. Each rating must reach 9/10 and the unrounded weighted result must reach 9.5/10. A positive, reasoned return decision, complete practice and independent human review are required. Save honest results even on a failed audition. No tool can supply those attestations.
+
+For a real session with verified commercial rights, create a new blank clearance form for this build. Keep an original copy and give the completed copy a distinct name. The editorial and safeguarding reviewers document who checked what, when and where the actual evidence is held. A specialist should cover sensitive audiences. Confirm the scope, grant, fingerprint, verification date and validity of the script, narrator and exact takes, all layers, any artwork and the delivery. Use ISO dates such as `2026-12-01`, or `perpetual` for an expressly perpetual grant. Artwork fingerprints bind the published reference. Retain a hash of the actual artwork and use an immutable reference. Leave any uncertain permission unconfirmed.
+
+Run the following steps separately. Supply real names and actual paths. The listener, editor and approver must be distinct. Keep approval on hold if the reviewer declined, critical concerns remain or a permission is missing.
 
 ```sh
-meditate -w "$studio" listen morning --by "Listener" --notes "$LISTENING_NOTES" --assessment "$assessment"
-meditate -w "$studio" approve morning --by "Approver"
+meditate -w "$studio" clearance morning --out "$studio/morning-blank.json"
+meditate -w "$studio" listen morning --by "$LISTENER" --notes "$LISTENING_NOTES" --assessment "$assessment"
+meditate -w "$studio" approve morning --by "$APPROVER" --clearance "$studio/morning-checked.json"
+meditate -w "$studio" qa morning --require-approval
 meditate -w "$studio" history morning
 ```
 
@@ -206,4 +223,4 @@ Listen on headphones and the intended phone speaker. Ask whether you can follow 
 meditate -w "$studio" audit session --evidence primary.json --cross-check alternate.json
 ```
 
-Use full-file evidence for the exact same delivery MP3. Repeat `--cross-check` for another pass. Different models and silence settings can produce different errors. The primary evidence supplies the timestamps and match count. Other passes add flags for changed or missing words and replay cues for possible extras. None can dismiss a concern from another pass. Listen across the word and both sides of the pause. Include a reason for every flagged word and cue. Repeating the audit replaces its evidence and clears listening and approval, so supply the complete set together.
+Use full-file evidence for the exact same delivery MP3. Repeat `--cross-check` for another pass. Different models and silence settings can produce different errors. The primary evidence supplies the timestamps and match count. Other passes add flags for changed or missing words and replay cues for possible extras. None can dismiss a concern from another pass. Listen across the word and both sides of the pause. Include a reason for every flagged word and cue. Repeating the audit replaces its evidence and clears listening and approval, so supply the complete set together. The previous evidence and state are archived under `review-history/<build>/<change>` in the revision directory. Keep an independent backup of the original workspace, including hidden files, and save any unsubmitted listening drafts separately.

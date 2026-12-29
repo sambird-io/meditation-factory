@@ -34,6 +34,19 @@ Open the returned MP3 path at low volume. Expect tones separated by deliberate p
 
 **A technical pass still needs listening review.** For real recordings, `qa` verifies the build and shows the audit, pending decisions and current approval. Use `qa ID --require-approval` before handing off an approved recording. A mock never passes this check. See [how to review a return from silence](docs/creator.md#review-a-return-from-silence).
 
+## Give each invitation time
+
+[Write a guided score](docs/guided.md) when the listener needs time to act. Keep words, private direction and each rest separate. Try the seven-stage example with the same demo workspace.
+
+```sh
+meditate -w "$studio" score one-sound --source examples/one-sound.score
+meditate -w "$studio" plan one-sound
+```
+
+Before recording, check the plan for feasible timing, pronounced text and listener choices. After preparing recordings, use `inspect one-sound` to check the actual joins and practice intervals without making speech requests. A guided render honours the written bounds. If the target cannot fit, adjust the brief or recording.
+
+A [real release](docs/creator.md#audit-the-finished-mix) needs an editor, an independent listener who followed the practice and a separate approver. Each of seven evidenced scores must reach 9 out of 10 and the weighted result must reach 9.5. Word and cue checks still apply. Commercial use defaults to off. Document safeguarding and permission for each asset before approval.
+
 ## Listen before rendering
 
 With a prepared recording, [compare a few passages](docs/creator.md#audition-a-few-passages-before-a-full-render) with and without ambience. The [mixing guide](docs/audio.md#finding-the-source-of-static) explains how to trace noise, keep breaths intact and check the quiet parts of a finished file.

@@ -12,9 +12,11 @@ Each JSON file describes one script and arrangement. Keep it in a private, versi
 | `brief`, `prompt_version`, `objective` | Preserve the original request, how the text was prepared and the emotional intention. Revise the objective to reflect the actual piece. |
 | `title`, `description`, `audience`, `language`, `category`, `tags`, `safety`, `artwork` | Check these as public copy. Use a language tag such as `en-GB`. Artwork is an optional public HTTPS address or relative catalogue path without credentials or query parameters. Supply the artwork separately. |
 | `narration`, `ambience`, `target_s` | Select named workspace profiles and the planned duration in seconds. |
-| `timing`, `purpose` | Choose `natural` for conversational delivery with purpose-specific rests or `target` to distribute remaining time. Set morning, grounding, reflective, breathing or sleep. |
+| `timing`, `purpose` | Use [guided timing](guided.md) for bounded actions across seven stages. Choose `natural` for conversational delivery with purpose-specific rests or `target` to distribute remaining time. Set morning, grounding, reflective, breathing or sleep. |
 | `opening`, `closing`, segment `direction` | Private notes for the performer and listener reviewing the take. The included speech adapter does not interpret freeform direction. Configure the mix fades separately. |
 | `segments` | Each entry has a unique slug, spoken `text`, optional `direction` and `pause_s`. Keep IDs stable through edits. Use a non-negative number of seconds after a take, including the final take. Omit or set to `null` for a flexible gap. Use a separate take for a precisely timed gap. |
+
+With guided timing, every passage has a `rest` object. Use `stage`, `kind`, a concrete `action` and `min_s`, `preferred_s`, `max_s`. Write the question or movement first, then determine how long it needs. Other timing policies use either a fixed `pause_s`, a relative `pause_weight` or a natural `pause_for`. Use one policy per manifest and one type of pause per passage. Keep any `trim_db` exception on the affected segment. Mark decisions about the spoken text separately from changes to the mix.
 
 ## What the local writer can do
 

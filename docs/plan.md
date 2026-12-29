@@ -58,3 +58,9 @@ The [voice comparison](audio.md#bringing-a-distant-voice-closer) separates tone 
 ## Finished speech checkpoint
 
 A [six-recording comparison](lessons.md#comparing-finished-speech) exposed differences that whole-session loudness and word accuracy missed. The new checks cover both excessive swings and excessive levelling, changes following processing, gradual drift and stretches of three passages. Regression tests use synthetic signals and verify that an additional transcript cannot silently clear an apparent error. The remaining release work is independent listening at matched levels on real playback devices, followed by a decision on the appropriate catalogue playback level. Test more voices and arrangements before generalising the provisional limits.
+
+## Guided practice checkpoint
+
+A private five-session study exercised seven-stage scoring, local recording preparation, selective pickups, six kinds of bounded action, voice-only and placed nature sounds, full-length two-model review and offline listening. Five clean local builds reproduced each final WAV, MP3, transcript and technical report from preserved takes with no speech purchases. The timing and delivery evidence belongs to that environment. It establishes no general production approval.
+
+Next, collect independent human practice and playback results on licensed recordings. Prioritise a continuous human control against the same words, blinded comparisons of returning phrases, commercial evidence for every asset, and calibration of loudness and source checks across speakers and devices. Leave all material in private review until safeguarding, rights, quality and release approval are complete.
