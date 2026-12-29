@@ -78,6 +78,14 @@ class Segment(EditorialModel):
         return self
 
 
+class Credits(EditorialModel):
+    """Opt-in, public copy. Never infer a narrator credit from a private voice profile."""
+
+    narrator: Line | None = None
+    license: Line = "No onward licence specified"
+    attribution: list[Line] = []
+
+
 class Manifest(EditorialModel):
     id: Slug
     version: int = Field(default=1, ge=1)
@@ -100,11 +108,14 @@ class Manifest(EditorialModel):
     opening: Line = "Start at speaking volume, with an easy first phrase."
     closing: Line = "Soften the last phrase without dropping the final word."
     artwork: Line | None = None
+    credits: Credits | None = None
     segments: list[Segment] = Field(min_length=1)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         fields = handler(self)
+        if self.credits is None:
+            fields.pop("credits", None)
         if not self.arrival_s:
             fields.pop("arrival_s", None)
         return fields

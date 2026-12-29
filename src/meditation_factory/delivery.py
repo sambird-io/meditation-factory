@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Protocol
 
-from . import learning, quality, release
+from . import catalogue, learning, quality, release
 from .scripts import Manifest
 from .workspace import Store, checksum, digest, read, save
 
@@ -54,11 +55,13 @@ class Directory:
 def _release(store, item, prefix):
     """Recheck local evidence without API keys or a live provider."""
     path = store.internal / "proofs" / f"{digest(item)}.json"
-    if not path.is_file():
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
         raise ValueError("No private approval receipt for published item")
     receipt = read(path)
+    if not re.fullmatch("[0-9a-f]{64}", receipt["revision"]):
+        raise ValueError("Unexpected publication revision")
     folder = store.private / prefix / receipt["revision"]
-    if folder.parent.resolve() != (store.private / prefix).resolve() or folder.is_symlink():
+    if folder.resolve() != folder or folder.is_symlink():
         raise ValueError("Unexpected proof location")
     state = read(folder / "state.json")
     inputs = read(folder / "inputs.json")
@@ -112,7 +115,7 @@ def _release(store, item, prefix):
         rejected
         or item["accessibility"]
         != {"transcript": True, "synthetic_voice": release.synthetic(inputs)}
-        or not read(out / "quality.json").get("technical_passed")
+        or read(out / "quality.json").get("technical_passed") is not True
         or sheet["build"] != state["build"]
         or sheet.get("cross_checks") != digest(read(out / "cross-checks.json"))
         or sheet["evidence"] != digest(read(out / "evidence.json"))
@@ -124,42 +127,30 @@ def _release(store, item, prefix):
     quality.validate_review(read(out / "assessment.json"), sheet, state["listener"])
     release.validate(read(out / "clearance.json"), inputs, state, state["approver"])
 
+    if digest(catalogue.make_item(inputs, state, out, False)) != digest(item):
+        raise ValueError("Catalogue differs from the approved build")
+
+
+def verified_index(store: Store, sandbox: bool = False) -> dict:
+    """Validate the whole prior listing before republishing even one entry."""
+    root = store.sandbox if sandbox else store.public
+    data = catalogue.load(root, sandbox)
+    for item in data["items"]:
+        catalogue.package(root, item)
+        if not sandbox:
+            prefix = f"{item['id']}/v{item['version']}"
+            try:
+                _release(store, item, prefix)
+            except (KeyError, TypeError, OSError, AttributeError):
+                raise ValueError("Invalid or missing publication evidence") from None
+    return data
+
 
 def sync(store: Store, destination: Destination) -> None:
-    """Only the controlled live file export can feed this publisher."""
-    from pydantic import TypeAdapter
-
-    from .scripts import Slug
-
-    data = read(store.public / "catalogue.json")
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
-        raise ValueError("Unsupported catalogue schema")
-    transfers = {}
+    """Preflight every proof and byte before writing the first file. Switch the index last."""
+    data = verified_index(store)
     for item in data["items"]:
-        slug = TypeAdapter(Slug).validate_python(item["id"])
-        version = item["version"]
-        if item["status"] != "published" or type(version) is not int or version < 1:
-            raise ValueError("Invalid live item")
-        prefix = f"{slug}/v{version}"
-        if prefix in transfers:
-            raise ValueError("Duplicate published version")
-        transfers[prefix] = []
-        if set(item["assets"]) != {"mobile.mp3", "transcript.txt"}:
-            raise ValueError("Unexpected asset list")
-        _release(store, item, prefix)
-        for name, asset in item["assets"].items():
-            key = f"{prefix}/{name}"
-            source = (store.public / key).resolve()
-            if (
-                asset["path"] != key
-                or not source.is_relative_to(store.public)
-                or checksum(source) != asset["sha256"]
-            ):
-                raise ValueError("Invalid published asset")
-            transfers[prefix].append((key, source, asset["sha256"]))
-    # Do not send even one file if a later entry has invalid rights or bytes.
-    # Destinations recheck bytes on put and switch the index only at the end.
-    for assets in transfers.values():
-        for key, source, sha256 in assets:
-            destination.put(key, source, sha256)
+        for name in catalogue.ASSETS:
+            asset = item["assets"][name]
+            destination.put(asset["path"], store.public / asset["path"], asset["sha256"])
     destination.publish(data)

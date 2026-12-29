@@ -14,7 +14,18 @@ from uuid import uuid4
 import numpy as np
 import soundfile as sf
 
-from . import audio, continuity, learning, pacing, quality, release, score, scripts
+from . import (
+    audio,
+    catalogue,
+    continuity,
+    delivery,
+    learning,
+    pacing,
+    quality,
+    release,
+    score,
+    scripts,
+)
 from .recordings import Recorded
 from .reviewer import player
 from .voices import VOICES, Line, Profile, TransientError, Voice
@@ -73,17 +84,12 @@ class Production:
             )
             for i, s in enumerate(manifest.segments)
         ]
+        self._prompt_hash = digest([vars(line) for line in self.lines])
         self.issues = [issue for check in checks for issue in check(manifest, cfg.editorial)]
         self.issues.extend(score.performance_issues(manifest, cfg, spoken, store.root))
         self.job = f"{manifest.id}/v{manifest.version}"
         self.base = store.private / self.job
-        # Unrelated voices and soundscapes do not belong to this revision. Adding
-        # a new profile must not orphan the current mix or its listening history.
-        profile_settings = cfg.model_dump(mode="json")
-        profile_settings["voices"] = {
-            manifest.narration: profile_settings["voices"][manifest.narration]
-        }
-        profile_settings["beds"] = {manifest.ambience: profile_settings["beds"][manifest.ambience]}
+        profile_settings = self._settings()
         self.snapshot = {
             "manifest": manifest.model_dump(mode="json"),
             "workspace": profile_settings,
@@ -121,11 +127,41 @@ class Production:
                 "Estimated timing cannot fit target. Adjust pauses, pace or target_s"
             )
 
+    def _settings(self):
+        # Do not orphan a review when the writer adds an unrelated profile.
+        cfg = self.store.cfg
+        if (
+            cfg.voices.get(self.m.narration) != self.profile
+            or cfg.beds.get(self.m.ambience) != self.layers
+        ):
+            raise ValueError("Selected profile changed. Reload the production")
+        data = cfg.model_dump(mode="json")
+        data["voices"] = {self.m.narration: data["voices"][self.m.narration]}
+        data["beds"] = {self.m.ambience: data["beds"][self.m.ambience]}
+        return data
+
+    def _current(self):
+        """A stale Python object cannot continue a withdrawn or changed production."""
+        if (
+            digest(self.m.model_dump(mode="json")) != digest(self.snapshot.get("manifest"))
+            or digest([vars(line) for line in self.lines]) != self._prompt_hash
+            or self._settings() != self.snapshot.get("workspace")
+            or digest(self.snapshot) != self.rev
+        ):
+            raise ValueError("Production inputs changed. Reload and review the new revision")
+        persisted = (
+            read(self.file) if self.file.exists() else {"stage": "draft", "events": [], "takes": {}}
+        )
+        if digest(persisted) != digest(self.state):
+            raise ValueError("Review state changed. Reload before continuing")
+
     def require(self, *stages: str):
+        self._current()
         if self.state["stage"] not in stages:
             raise ValueError(f"Current stage {self.state['stage']}. Requires {' or '.join(stages)}")
 
     def transition(self, stage: str, by: str = "", **data):
+        self._current()
         event = {"stage": stage, "by": by, "time": now()}
         updated = dict(self.state, stage=stage, events=[*self.state["events"], event], **data)
         save(self.file, updated)
@@ -580,6 +616,7 @@ class Production:
             required.update(("sheet.json", "review.html", "evidence.json", "cross-checks.json"))
         if not required <= self.state["hashes"].keys():
             raise ValueError("Incomplete build checksums")
+        self._current()
         if out.is_symlink() or out.parent.resolve() != self.dir.resolve():
             raise ValueError("Unexpected build directory")
         for name, value in self.state["hashes"].items():
@@ -618,6 +655,13 @@ class Production:
             )
         if not mock and state["stage"] in {"approved", "published"}:
             self._validate_clearance(out)
+        if state["stage"] == "published":
+            sandbox = state["sandbox"]
+            data = delivery.verified_index(self.store, sandbox)
+            if catalogue.make_item(self.snapshot, state, out, sandbox) not in data["items"]:
+                raise ValueError(
+                    "Incomplete publication. Repeat publish or retire the pending version"
+                )
         report.update(
             commercial_profile=self.profile.commercial_use and bool(self.profile.rights.strip()),
             clearance_recorded="clearance.json" in state["hashes"],
@@ -816,86 +860,103 @@ class Production:
             return self._record_review(out, {"clearance.json": proof}, "approved", by, approver=by)
         self.transition("approved", by, approver=by)
 
-    def export(self, sandbox: bool = False):
-        self.require("approved", "published")
-        if self.state["stage"] == "published" and sandbox != self.state["sandbox"]:
-            raise ValueError("Published releases cannot change destination")
-        if self.profile.provider == "mock" and not sandbox:
-            raise ValueError("Mock recordings require --sandbox")
-        out = self._reviewed()
-        if self.profile.provider != "mock":
-            self._validate_clearance(out)
-        root = self.store.sandbox if sandbox else self.store.public
+    def _package(self, root, out, item):
         dest = root / self.job
-        catalogue = root / "catalogue.json"
-        data = read(catalogue) if catalogue.exists() else {"schema_version": 1, "items": []}
-        item = self.m.model_dump(
-            include={
-                "id",
-                "version",
-                "title",
-                "description",
-                "language",
-                "category",
-                "audience",
-                "safety",
-                "tags",
-                "artwork",
-            }
-        )
-        names = ["mobile.mp3", "transcript.txt"]
-        item.update(
-            duration_s=read(out / "quality.json")["duration_s"],
-            status="sandbox" if sandbox else "published",
-            accessibility={"transcript": True, "synthetic_voice": release.synthetic(self.snapshot)},
-            assets={
-                n: {"path": f"{self.job}/{n}", "sha256": self.state["hashes"][n]} for n in names
-            },
-        )
-        if dest.parent.is_symlink() or dest.is_symlink() or catalogue.is_symlink():
+        if dest.parent.is_symlink() or dest.is_symlink():
             raise ValueError("Refusing symlinked publication destination")
         if dest.exists():
-            if read(dest / "item.json") != item or any(
-                checksum(dest / n) != self.state["hashes"][n] for n in names
+            if (
+                (dest / "item.json").is_symlink()
+                or not (dest / "item.json").is_file()
+                or read(dest / "item.json") != item
             ):
                 raise ValueError(
                     "Version already exists. Increment version or verify package integrity"
                 )
         else:
-            stage = self.store.internal / uuid4().hex
-            stage.mkdir()
-            for n in names:
-                shutil.copyfile(out / n, stage / n)
-                if checksum(stage / n) != self.state["hashes"][n]:
-                    raise ValueError("Asset changed during export")
-            save(stage / "item.json", item)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            stage.rename(dest)
+            self.store.internal.mkdir(exist_ok=True)
+            with TemporaryDirectory(dir=self.store.internal) as tmp:
+                stage = Path(tmp) / "package"
+                stage.mkdir()
+                for name in catalogue.ASSETS:
+                    shutil.copyfile(out / name, stage / name)
+                    if checksum(stage / name) != self.state["hashes"][name]:
+                        raise ValueError("Asset changed during export")
+                save(stage / "item.json", item)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                stage.rename(dest)
+        catalogue.package(root, item)
+
+    def _receipt(self, item, out):
+        proof = self.store.internal / "proofs" / f"{digest(item)}.json"
+        receipt = {
+            "revision": self.rev,
+            "build": out.name,
+            "hashes": self.state["hashes"],
+            "approver": self.state["approver"],
+            "editor": self.state["editor"],
+            "listener": self.state["listener"],
+        }
+        if (
+            proof.parent.is_symlink()
+            or proof.is_symlink()
+            or (proof.exists() and read(proof) != receipt)
+        ):
+            raise ValueError("Conflicting publication receipt")
+        if not proof.exists():
+            save(proof, receipt)
+
+    def export(self, sandbox: bool = False):
+        self.require("approved", "published")
+        if self.state["stage"] == "published" and sandbox != self.state["sandbox"]:
+            raise ValueError("Published releases cannot change destination")
+        out = self._reviewed()
+        if self.profile.provider != "mock":
+            self._validate_clearance(out)
+        root = self.store.sandbox if sandbox else self.store.public
+        index = root / "catalogue.json"
+        item = catalogue.make_item(self.snapshot, self.state, out, sandbox)
+        if not index.exists():
+            if (
+                index.is_symlink()
+                or root.is_symlink()
+                or any(root.glob("*/v*/item.json"))
+                or (not sandbox and any((self.store.internal / "proofs").glob("*.json")))
+            ):
+                raise ValueError("Missing catalogue. Restore the complete index from backup")
+            # A durable empty index distinguishes a new workspace from a lost
+            # catalogue, including after an interrupted first publication.
+            save(index, {"schema_version": 1, "items": []})
+        data = delivery.verified_index(self.store, sandbox)
+        for prior in data["items"]:
+            if (prior["id"], prior["version"]) == (item["id"], item["version"]):
+                if prior != item:
+                    raise ValueError("Version already exists. Increment version")
+                return str(index)
+        self._package(root, out, item)
         if not sandbox:
-            save(
-                self.store.internal / "proofs" / f"{digest(item)}.json",
-                {
-                    "revision": self.rev,
-                    "build": out.name,
-                    "hashes": self.state["hashes"],
-                    "approver": self.state["approver"],
-                    "editor": self.state["editor"],
-                    "listener": self.state["listener"],
-                },
-            )
-        if item not in data["items"]:
-            data["items"].append(item)
-            save(catalogue, data)
-        self.transition("published", sandbox=sandbox)
-        return str(catalogue)
+            self._receipt(item, out)
+        # All bytes, receipts and local state precede catalogue visibility. If the
+        # last atomic write is interrupted the same publish command can finish it.
+        if self.state["stage"] != "published":
+            self.transition("published", sandbox=sandbox)
+        data["items"].append(item)
+        save(index, data)
+        return str(index)
 
     def retire(self):
-        self.require("published")
-        root = self.store.sandbox if self.state["sandbox"] else self.store.public
-        path = root / "catalogue.json"
-        data = read(path)
-        data["items"] = [
-            i for i in data["items"] if (i["id"], i["version"]) != (self.m.id, self.m.version)
-        ]
-        save(path, data)
+        self.require("published", "retiring")
+        sandbox = self.state["sandbox"]
+        root = self.store.sandbox if sandbox else self.store.public
+        # An expired grant or new listening concern must never prevent withdrawal.
+        data = catalogue.load(root, sandbox)
+        remaining = []
+        for item in data["items"]:
+            if (item["id"], item["version"]) != (self.m.id, self.m.version):
+                remaining.append(item)
+            elif item["provenance"]["build"] != self.state["build"]:
+                raise ValueError("This production does not own the listed version")
+        if self.state["stage"] != "retiring":
+            self.transition("retiring")
+        save(root / "catalogue.json", {**data, "items": remaining})
         self.transition("retired")

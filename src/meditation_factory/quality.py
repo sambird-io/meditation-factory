@@ -31,7 +31,7 @@ DIMENSIONS = (
     "audio integrity",
     "immersion",
 )
-NOTE = Annotated[str, Field(min_length=1)]
+NOTE = release.Note
 
 
 class Strict(BaseModel):
