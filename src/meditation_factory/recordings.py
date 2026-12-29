@@ -85,6 +85,13 @@ def split_take(source: Path, windows: list, folder: Path, *, holds=None) -> list
     return paths
 
 
+def _hold_time(windows, holds, index, rate):
+    # Hold and cut windows are validated, disjoint and in original source time.
+    start = windows[index - 1][1] if index else 0
+    end = windows[index][0] if index < len(windows) else float("inf")
+    return sum(round(seconds * rate) for a, b, seconds in holds if start <= a and b <= end) / rate
+
+
 def prepare(store, m, source, windows, selected=None, *, lead_in_s=0.0, holds=None):
     """Persist versioned, private, single-take PCM inputs or replace a single passage."""
     if m.narration not in store.cfg.voices:
@@ -113,7 +120,7 @@ def prepare(store, m, source, windows, selected=None, *, lead_in_s=0.0, holds=No
             )
         if checksum(source) != sha:
             raise ValueError("Source changed during preparation")
-        for s, path in zip(segments, files, strict=True):
+        for i, (s, path) in enumerate(zip(segments, files, strict=True)):
             key = checksum(path)
             path.replace(folder / f"{key}.wav")
             current[s.id] = {
@@ -122,6 +129,7 @@ def prepare(store, m, source, windows, selected=None, *, lead_in_s=0.0, holds=No
                 "text": digest(s.text),
                 "windows": windows,
                 "holds": holds or [],
+                "hold_s": _hold_time(windows, holds or [], i, sf.info(source).samplerate),
                 "lead_in_s": lead_in_s if s.id == names[0] else 0.0,
             }
     save(index, current)
@@ -138,7 +146,8 @@ class Recorded:
         self.name = m.narration
         self.records = read(self.folder / "index.json")
         self.files = {}
-        for s in m.segments:
+        self.holds = {}
+        for index, s in enumerate(m.segments):
             d = self.records.get(s.id, {})
             key = d.get("sha256", "")
             path = self.folder / f"{key}.wav"
@@ -149,6 +158,13 @@ class Recorded:
             ):
                 raise ValueError(f"Prepare the current script for segment {s.id}")
             self.files[s.text] = path
+            self.holds[s.id] = d.get("hold_s")
+            if self.holds[s.id] is None:
+                # Older receipts copied the entire edit list onto each take.
+                cuts = d.get("windows", [])
+                self.holds[s.id] = _hold_time(
+                    cuts, d.get("holds", []), index if cuts else 0, sf.info(path).samplerate
+                )
 
     def identity(self):
         return digest(["recorded", self.name])

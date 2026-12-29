@@ -108,9 +108,9 @@ def _release(store, item, prefix):
         ):
             raise ValueError("Published review evidence has changed")
     sheet = read(out / "sheet.json")
-    notes, rejected = learning.lookup(
-        store, inputs["voice"], Manifest.model_validate(inputs["manifest"]), state
-    )
+    manifest = Manifest.model_validate(inputs["manifest"])
+    learning.check_sources(manifest, state, out)
+    notes, rejected = learning.lookup(store, inputs["voice"], manifest, state)
     if (
         rejected
         or item["accessibility"]

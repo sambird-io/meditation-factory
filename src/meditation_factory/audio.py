@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -406,6 +407,69 @@ def _measure(*inputs: str, mix: str = "") -> dict[str, float]:
     return {"lufs": float(values[1]), "lra_lu": float(values[2]), "true_peak_db": float(values[3])}
 
 
+def pcm_digest(path: Path) -> str:
+    """Compare decoded samples across lossless container and bit-depth changes."""
+    with sf.SoundFile(path) as f:
+        h = hashlib.sha256(f"{f.samplerate}/{f.channels}/".encode())
+        for block in f.blocks(blocksize=65536, dtype="float32"):
+            h.update(block.astype("<f4", copy=False).tobytes())
+        return h.hexdigest()
+
+
+def verify_timeline(clips, pauses, voice: Path, spans, rate: int, arrival_s: float) -> dict:
+    """Reopen the narration stem and check every interval, independent of the mix."""
+    checks = {"passed": False, "arrival_frames": 0, "gaps": []}
+    if not clips or len(spans) != len(clips) or len(pauses) != len(clips):
+        return checks
+    with sf.SoundFile(voice) as stem:
+        if stem.channels != 1 or stem.samplerate != rate:
+            return checks
+
+        seen = {}
+
+        def valid_span(start, end, *, quiet, fingerprint=None):
+            if not 0 <= start <= end <= stem.frames:
+                return False
+            stem.seek(start)
+            heard = False
+            while stem.tell() < end:
+                block = stem.read(min(rate, end - stem.tell()), dtype="float32")
+                if not len(block) or not np.isfinite(block).all():
+                    return False
+                heard = heard or bool(np.any(block))
+                if fingerprint is not None:
+                    fingerprint.update(block.tobytes())
+            return not heard if quiet else heard
+
+        first = spans[0][0]
+        checks["arrival_frames"] = first
+        checks["passed"] = first == round(arrival_s * rate) and valid_span(0, first, quiet=True)
+        for i, (path, (start, end), pause) in enumerate(zip(clips, spans, pauses, strict=True)):
+            until = spans[i + 1][0] if i + 1 < len(spans) else stem.frames
+            info = sf.info(path)
+            expected = (info.frames * rate + info.samplerate - 1) // info.samplerate
+            silent = valid_span(end, until, quiet=True)
+            h = hashlib.sha256()
+            present = end - start == expected and valid_span(start, end, quiet=False, fingerprint=h)
+            duplicate = seen.get(h.digest()) if present else None
+            if present:
+                seen.setdefault(h.digest(), i + 1)
+            requested = round(pause * rate)
+            checks["gaps"].append(
+                {
+                    "after_segment": i + 1,
+                    "clip_present": present,
+                    "duplicate_of": duplicate,
+                    "expected_frames": requested,
+                    "actual_frames": until - end,
+                    "silent": silent,
+                }
+            )
+            if not silent or not present or duplicate or until - end != requested:
+                checks["passed"] = False
+    return checks
+
+
 def render(
     clips: list[Path],
     pauses: list[float],
@@ -514,6 +578,9 @@ def render(
                 samples -= min(samples, cfg.rate)
         frames = stem.tell()
     consistency.balance(voice, spans, takes, cfg, acoustic, issues)
+    checked = verify_timeline(clips, pauses, voice, spans, cfg.rate, arrival_s)
+    if not checked["passed"]:
+        issues.append("Missing or repeated narration or inaccurate pause in the voice stem")
     finished_levels = [take["level_db"] for take in takes]
     if max(finished_levels) - min(finished_levels) > cfg.max_spread_db:
         issues.append("Inconsistent processed narration levels")
@@ -597,6 +664,7 @@ def render(
         "mastering": {"before": raw, "gain_db": round(gain, 4), "limiter": limited},
         **({"stems": stats} if printed else {}),
         "speech_frames": spans,
+        "pause_checks": checked,
         "acoustic_cues": acoustic,
         "rests": rests,
         "hiss_probes": probes,

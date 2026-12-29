@@ -11,8 +11,8 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import audio, consistency, learning, pacing, recordings, score
-from .engine import Production
+from . import audio, catalogue, consistency, learning, pacing, recordings, score
+from .engine import Production, retire_version
 from .scripts import Manifest, Slug, draft
 from .workspace import Store, Workspace, read, save
 
@@ -30,6 +30,8 @@ def parser():
     )
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("init", help="Create a private workspace with free defaults")
+    schema = sub.add_parser("schema", help="Print a JSON Schema without opening a workspace")
+    schema.add_argument("contract", choices=["manifest", "workspace", "catalogue"])
     sub.add_parser("list", help="Browse recorded revisions")
     compare = sub.add_parser(
         "benchmark", help="Compare local voice-led recordings without a workspace"
@@ -63,6 +65,7 @@ def parser():
         "authorize": "Approve generation up to a total per job in USD",
         "render": "Resume or produce approved jobs",
         "preview": "Locate an assembled file or an individual take",
+        "status": "Show lifecycle and approval status for the current revision",
         "qa": "Verify the build, automated checks, listening review and release status",
         "cost": "Inspect reservations and provider usage",
         "listen": "Record a completed human listening assessment",
@@ -121,6 +124,12 @@ def parser():
             cmd.add_argument("--clearance", type=Path)
         if action == "clearance":
             cmd.add_argument("--out", type=Path, required=True)
+        if action == "retire":
+            cmd.add_argument(
+                "--version",
+                type=int,
+                help="Withdraw a live version without a voice or current manifest",
+            )
         if action == "publish":
             cmd.add_argument("--sandbox", action="store_true")
         if action == "preview":
@@ -163,6 +172,8 @@ def run_item(p: Production, args):
                 "human_review_required": report["human_review_required"],
                 "release_approved": report["release_approved"],
             }
+        case "status":
+            return p.status()
         case "qa":
             return p.qa()
         case "watch":
@@ -198,6 +209,10 @@ def run_item(p: Production, args):
 
 
 def run(args):
+    if args.action == "schema":
+        model = {"manifest": Manifest, "workspace": Workspace, "catalogue": catalogue.Catalogue}
+        emit(model[args.contract].model_json_schema())
+        return 0
     if args.action == "benchmark":
         for path in args.files:
             path = path.resolve(strict=True)
@@ -262,6 +277,9 @@ def run(args):
         failed = False
         for slug in args.ids:
             name = TypeAdapter(Slug).validate_python(slug)
+            if args.action == "retire" and args.version is not None:
+                emit({"job": name, "stage": retire_version(store, name, args.version)})
+                continue
             m = Manifest.model_validate_json((root / f"{name}.json").read_bytes())
             if m.id != name:
                 raise ValueError("Manifest id must match filename")

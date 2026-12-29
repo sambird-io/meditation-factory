@@ -163,7 +163,7 @@ def brisk(words, seconds, guide):
     return words >= 7 and 0 < seconds < 60 * words / (guide.high_wpm * 1.1)
 
 
-def summary(m, report):
+def summary(m, report, holds=None):
     name = purpose(m)
     p = PRESETS[name]
     words = sum(len(s.text.split()) for s in m.segments)
@@ -182,12 +182,17 @@ def summary(m, report):
         result["cues"].append("Missing clip boundaries. Check timing throughout.")
         return result
     seconds = 0
+    extra = 0.0
     previous = None
     english = m.language.lower().startswith("en")
     for s, (a, e), take in zip(m.segments, frames, report["takes"], strict=True):
         start = a / report["rate"] + take["lead_s"]
         end = e / report["rate"] - take["tail_s"]
-        span = end - start
+        hold = (holds or {}).get(s.id, 0)
+        if not math.isfinite(hold) or hold < 0 or (hold and hold >= end - start):
+            raise ValueError(f"{s.id}: invalid internal hold length")
+        extra += hold
+        span = end - start - hold
         seconds += span
         gap = round(start - previous, 3) if previous is not None else None
         count = len(s.text.split())
@@ -208,6 +213,7 @@ def summary(m, report):
                 "end_s": round(end, 3),
                 "gap_s": gap,
                 "wpm": wpm,
+                "hold_s": round(hold, 4),
                 "listen_for": notes,
                 "replay_from_s": round(max(0, previous - 2 if previous is not None else 0), 3),
             }
@@ -217,8 +223,15 @@ def summary(m, report):
     result.update(
         phrase_wpm=round(rate, 1),
         phrase_s=round(seconds, 2),
-        inserted_s=round(sum(report["pauses_s"]), 2),
+        inserted_s=round(sum(report["pauses_s"]) + extra, 2),
+        hold_s=round(extra, 4),
     )
+    minimum, maximum = m.calibration_wpm
+    result["calibration"] = {
+        "min_wpm": minimum,
+        "max_wpm": maximum,
+        "within_range": minimum <= result["phrase_wpm"] <= maximum if english else None,
+    }
     if english and not p.low_wpm <= rate <= p.high_wpm:
         result["cues"].append("Listen for rushed or drawn-out phrases")
     if m.timing == "guided":

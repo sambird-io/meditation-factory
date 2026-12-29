@@ -353,7 +353,16 @@ def assess(m, profile, report, evidence, sha, build, watch=None, voice_path: Pat
                 ", ".join(t["listen_for"]),
                 passages.get(sid, {}).get("replay_from_s"),
             )
-    for note in report.get("pacing", {}).get("cues", []):
+    timing = report.get("pacing", {})
+    band = timing.get("calibration", {})
+    if band.get("within_range") is False:
+        cue(
+            0,
+            None,
+            f"Compare {timing['phrase_wpm']:g} spoken wpm with the suggested "
+            f"{band['min_wpm']}–{band['max_wpm']} range. Judge the pace in context.",
+        )
+    for note in timing.get("cues", []):
         cue(0, None, note)
     for issue in report.get("acoustic_cues", []):
         sid = segments[issue["segment"] - 1].id if "segment" in issue else None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import time
 from collections.abc import Callable, Mapping
@@ -13,6 +14,7 @@ from uuid import uuid4
 
 import numpy as np
 import soundfile as sf
+from pydantic import TypeAdapter
 
 from . import (
     audio,
@@ -49,6 +51,13 @@ class Renderer(Protocol):
 
 def pauses_for(manifest: scripts.Manifest, profile: Profile, spoken_s: float) -> list[float]:
     return pacing.plan(manifest, profile, spoken_s)
+
+
+def _transition(path, state, stage, by="", **data):
+    event = {"stage": stage, "by": by, "time": now()}
+    updated = dict(state, stage=stage, events=[*state["events"], event], **data)
+    save(path, updated)
+    return updated
 
 
 class Production:
@@ -104,6 +113,7 @@ class Production:
             self.snapshot["reported_settings"] = self.profile.model_dump(
                 mode="json", include={"model", "speed", "stability"}, exclude_unset=True
             )
+        self.holds = self.voice.holds if isinstance(self.voice, Recorded) else {}
         self.rev = digest(self.snapshot)
         self.dir = self.base / self.rev
         self.file = self.dir / "state.json"
@@ -162,10 +172,7 @@ class Production:
 
     def transition(self, stage: str, by: str = "", **data):
         self._current()
-        event = {"stage": stage, "by": by, "time": now()}
-        updated = dict(self.state, stage=stage, events=[*self.state["events"], event], **data)
-        save(self.file, updated)
-        self.state = updated
+        self.state = _transition(self.file, self.state, stage, by, **data)
 
     def reviewer(self, by: str):
         people = self.store.cfg.reviewers
@@ -362,9 +369,9 @@ class Production:
                 tmp.unlink(missing_ok=True)
 
     @staticmethod
-    def _measure(report, manifest, pauses):
+    def _measure(report, manifest, pauses, holds=None):
         report["pauses_s"] = pauses
-        report["pacing"] = pacing.summary(manifest, report)
+        report["pacing"] = pacing.summary(manifest, report, holds)
         if manifest.timing == "guided":
             for i, take in enumerate(report.get("takes", []), 1):
                 if take.get("source", {}).get("isolated_sounds"):
@@ -410,7 +417,7 @@ class Production:
             else:
                 raise ValueError(f"No local take for {name}. Inspect only after recording")
             paths.append(path)
-            keys.add(checksum(path))
+            keys.add(audio.pcm_digest(path))
         issues = list(self.issues)
         if len(keys) != len(paths):
             issues.append("Identical narration takes detected")
@@ -454,7 +461,7 @@ class Production:
             "pauses_s": pauses,
             "transitions": continuity.compare(takes, spans, cfg.rate),
         }
-        report["pacing"] = pacing.summary(self.m, report)
+        report["pacing"] = pacing.summary(self.m, report, self.holds)
         if self.m.timing == "guided":
             for row, rest in zip(rows, report["pacing"]["rests"], strict=True):
                 for event in row["isolated_sounds"]:
@@ -514,7 +521,7 @@ class Production:
             )
         report = self._mix(clips, pauses, layers, folder, self.m.segments[a:b])
         excerpt = self.m.model_copy(update={"segments": self.m.segments[a:b]})
-        self._measure(report, excerpt, pauses)
+        self._measure(report, excerpt, pauses, self.holds)
         report.update(
             sample=True,
             revision=self.rev,
@@ -566,7 +573,7 @@ class Production:
             if isinstance(self.voice, Recorded) and sha != self.voice.records[name]["sha256"]:
                 raise ValueError(f"Cached audio differs from prepared take {name}")
             clips.append(path)
-            sources[name] = {"key": key, "sha256": sha}
+            sources[name] = {"key": key, "sha256": sha, "pcm_sha256": audio.pcm_digest(path)}
         self.transition("generated", sources=sources)
         actual, pauses = pacing.measured_plan(
             self.m, self.profile, clips, self.store.cfg.mastering.rate
@@ -578,7 +585,7 @@ class Production:
         expected = self.m.target_s if self.m.timing != "natural" else actual + sum(pauses)
         if abs(report["duration_s"] - expected) > self.store.cfg.tolerance_s:
             report["issues"].append("Actual duration outside tolerance")
-        if len({s["sha256"] for s in sources.values()}) != len(clips):
+        if len({s["pcm_sha256"] for s in sources.values()}) != len(clips):
             report["issues"].append("Identical narration takes detected")
         if any(
             checksum(layer.asset(self.store.root)) != self.snapshot["assets"][layer.path]
@@ -589,7 +596,7 @@ class Production:
         for segment, path in zip(self.m.segments, clips, strict=True):
             if checksum(path) != sources[segment.id]["sha256"]:
                 report["issues"].append(f"Take changed during render for {segment.id}")
-        self._measure(report, self.m, pauses)
+        self._measure(report, self.m, pauses, self.holds)
         save(out / "quality.json", report)
         save(out / "production.json", learning.production(self, report, generated, before))
         save(out / "costs.json", self.costs(report["duration_s"]))
@@ -628,6 +635,7 @@ class Production:
                 or checksum(path) != value
             ):
                 raise ValueError(f"Checksum mismatch for {name}")
+        learning.check_sources(self.m, self.state, out)
         return out
 
     def verified(self):
@@ -635,6 +643,37 @@ class Production:
         if not read(out / "quality.json")["technical_passed"]:
             raise ValueError("Failed quality gates")
         return out
+
+    def status(self):
+        """Show the current revision without treating authorisation as a rendered build."""
+        self._current()
+        if self.state.get("build"):
+            report = self.qa()
+            return {
+                key: report[key]
+                for key in (
+                    "stage",
+                    "build",
+                    "lifecycle",
+                    "technical_passed",
+                    "human_review_required",
+                    "release_approved",
+                    "mock",
+                    "audited",
+                )
+            }
+        stage = self.state["stage"]
+        return {
+            "stage": stage,
+            "lifecycle": {"draft": "draft", "generated": "narration_ready"}.get(stage, "validated"),
+            "build": None,
+            "technical_passed": None,
+            "human_review_required": True,
+            "release_approved": False,
+            "mock": self.profile.provider == "mock",
+            "audited": False,
+            "issues": self.issues,
+        }
 
     def qa(self):
         """Join the immutable render report with the current, verified review state."""
@@ -675,6 +714,14 @@ class Production:
             ),
             mock=mock,
         )
+        lifecycle = state["stage"].replace(" ", "_")
+        if lifecycle == "quality_checked":
+            lifecycle = "awaiting_human_review" if report["audited"] else "qa_passed"
+        elif lifecycle == "published" and state.get("sandbox"):
+            lifecycle = "sandbox_exported"
+        elif mock and lifecycle in {"human_reviewed", "approved"}:
+            lifecycle = "sandbox_" + lifecycle
+        report["lifecycle"] = lifecycle if report["technical_passed"] else "qa_failed"
         return report
 
     def _record_review(self, out, files, stage, by="", *, retire=(), **data):
@@ -946,17 +993,66 @@ class Production:
 
     def retire(self):
         self.require("published", "retiring")
-        sandbox = self.state["sandbox"]
-        root = self.store.sandbox if sandbox else self.store.public
-        # An expired grant or new listening concern must never prevent withdrawal.
-        data = catalogue.load(root, sandbox)
-        remaining = []
-        for item in data["items"]:
-            if (item["id"], item["version"]) != (self.m.id, self.m.version):
-                remaining.append(item)
-            elif item["provenance"]["build"] != self.state["build"]:
-                raise ValueError("This production does not own the listed version")
-        if self.state["stage"] != "retiring":
-            self.transition("retiring")
-        save(root / "catalogue.json", {**data, "items": remaining})
-        self.transition("retired")
+        self.state = _withdraw(self.store, self.file, self.state, self.m.id, self.m.version)
+
+
+def _withdraw(store, path, state, slug, version):
+    # Expired grants or fresh listening concerns must not prevent withdrawal.
+    sandbox = state["sandbox"]
+    root = store.sandbox if sandbox else store.public
+    data = catalogue.load(root, sandbox)
+    remaining = []
+    for item in data["items"]:
+        if (item["id"], item["version"]) != (slug, version):
+            remaining.append(item)
+        elif item["provenance"]["build"] != state["build"]:
+            raise ValueError("This production does not own the listed version")
+    if read(path) != state:
+        raise ValueError("Review state changed. Reload before continuing")
+    if state["stage"] != "retiring":
+        state = _transition(path, state, "retiring")
+    save(root / "catalogue.json", {**data, "items": remaining})
+    return _transition(path, state, "retired")
+
+
+def retire_version(store: Store, slug: str, version: int):
+    """Withdraw a live version using the local journal, even without voice credentials."""
+    TypeAdapter(scripts.Slug).validate_python(slug)
+    if type(version) is not int or version < 1:
+        raise ValueError("Invalid id or version")
+    data = catalogue.load(store.public, False)
+    base = store.private / slug / f"v{version}"
+    item = next((i for i in data["items"] if (i["id"], i["version"]) == (slug, version)), None)
+    if base.resolve() != base:
+        raise ValueError("Unexpected production location")
+    if item:
+        receipt = store.internal / "proofs" / f"{digest(item)}.json"
+        if receipt.is_symlink() or receipt.parent.is_symlink():
+            raise ValueError("Unexpected receipt location")
+        proof = read(receipt)
+        revision = proof.get("revision") if isinstance(proof, dict) else None
+        if (
+            not isinstance(revision, str)
+            or not re.fullmatch("[0-9a-f]{64}", revision)
+            or (proof.get("build") != item["provenance"]["build"])
+        ):
+            raise ValueError("Invalid publication receipt")
+        path = base / revision / "state.json"
+    else:
+        # Resume after the atomic index update but before the last journal write.
+        pending = []
+        for candidate in base.glob("*/state.json"):
+            if candidate.resolve() != candidate:
+                continue
+            journal = read(candidate)
+            if journal.get("stage") == "retiring" and journal.get("sandbox") is False:
+                pending.append(candidate)
+        if len(pending) != 1:
+            raise ValueError("No matching live version or pending withdrawal")
+        path = pending[0]
+    if path.resolve() != path:
+        raise ValueError("Unexpected production location")
+    state = read(path)
+    if state.get("stage") not in {"published", "retiring"} or state.get("sandbox") is not False:
+        raise ValueError("Version is not a live production")
+    return _withdraw(store, path, state, slug, version)["stage"]

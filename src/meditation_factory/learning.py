@@ -21,10 +21,13 @@ def record(p, term, note, by, reject_segment=None):
     if not matches:
         raise ValueError("Choose a word from the original script")
     rejected = None
+    pcm = None
     if reject_segment is not None:
         if not p.state.get("build") or reject_segment not in {s.id for s in matches}:
             raise ValueError("Choose a rendered segment containing this word")
+        p._checked_files()
         rejected = p.state["sources"][reject_segment]["sha256"]
+        pcm = p.state["sources"][reject_segment]["pcm_sha256"]
     row = {
         "version": 1,
         "time": now(),
@@ -36,9 +39,55 @@ def record(p, term, note, by, reject_segment=None):
         "word": word,
         "note": note.strip(),
         "rejected_take": rejected,
+        "rejected_pcm": pcm,
     }
     save(_folder(p.store, p.snapshot["voice"], p.m.language) / f"{digest(row)}.json", row)
     return row
+
+
+def _sources(m, state):
+    sources = state.get("sources")
+    if not isinstance(sources, dict) or sources.keys() != {s.id for s in m.segments}:
+        raise ValueError("Incomplete narration sources")
+    try:
+        return {
+            s.id: {
+                "script": digest(s.text),
+                "sha256": sources[s.id]["sha256"],
+                "pcm_sha256": sources[s.id]["pcm_sha256"],
+            }
+            for s in m.segments
+        }
+    except (TypeError, KeyError):
+        raise ValueError("Invalid narration sources") from None
+
+
+def check_sources(m, state, out):
+    if _sources(m, state) != read(out / "production.json").get("takes"):
+        raise ValueError("Narration sources differ from production evidence")
+
+
+def _entries(root):
+    try:
+        folders = sorted(root.iterdir())
+    except FileNotFoundError:
+        if root.is_symlink():
+            raise ValueError("Unexpected voice history location") from None
+        return
+    if root.is_symlink():
+        raise ValueError("Unexpected voice history location")
+    for folder in folders:
+        if folder.is_symlink():
+            raise ValueError("Unexpected voice history location")
+        if not folder.is_dir():
+            continue
+        # glob would silently suppress a read error in another voice's history.
+        for path in sorted(folder.iterdir()):
+            if path.suffix != ".json":
+                continue
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Invalid voice finding")
+            yield path
 
 
 def findings(p):
@@ -47,17 +96,24 @@ def findings(p):
 
 def lookup(store, voice, m, state):
     terms = {t for s in m.segments for t in tokens(s.text)}
-    takes = {s["sha256"]: key for key, s in state.get("sources", {}).items()}
+    sources = _sources(m, state)
+    takes = {s["sha256"]: key for key, s in sources.items()}
+    pcm = {s["pcm_sha256"]: key for key, s in sources.items()}
     notes = {}
     rejected = set()
-    for path in sorted(_folder(store, voice, m.language).glob("*.json")):
+    # Editorial notes follow one language and speaker. An explicitly rejected
+    # waveform must stay blocked even if re-imported under another profile.
+    local = _folder(store, voice, m.language)
+    for path in _entries(local.parent):
         entry = read(path)
         if digest(entry) != path.stem:
             raise ValueError("Voice finding changed. Restore the original record")
-        if entry["word"] in terms:
+        if path.parent == local and entry["word"] in terms:
             notes.setdefault(entry["word"], []).append(entry["note"])
         if entry["rejected_take"] in takes:
             rejected.add(takes[entry["rejected_take"]])
+        if entry.get("rejected_pcm") in pcm:
+            rejected.add(pcm[entry["rejected_pcm"]])
     return {t: " / ".join(items) for t, items in notes.items()}, sorted(rejected)
 
 
@@ -136,10 +192,7 @@ def production(p, report, generated, before):
             if key != "passages"
         },
         "generated_or_imported": generated,
-        "takes": {
-            s.id: {"script": digest(s.text), "sha256": p.state["sources"][s.id]["sha256"]}
-            for s in p.m.segments
-        },
+        "takes": _sources(p.m, p.state),
         "technical_passed": report["passed"],
         "pacing": report["pacing"],
         "reserved_usd": str(sum((Decimal(r["reserved_usd"]) for r in new), Decimal(0))),

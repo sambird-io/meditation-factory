@@ -96,6 +96,7 @@ class Manifest(EditorialModel):
     target_s: float = Field(gt=0)
     timing: Literal["target", "natural", "guided"] = "target"
     arrival_s: float = Field(default=0, ge=0, le=30)
+    calibration_wpm: list[int] = Field(default=[85, 105], min_length=2, max_length=2)
     purpose: Literal["morning", "grounding", "reflective", "breathing", "sleep"] | None = None
     category: Line
     language: Language
@@ -134,6 +135,9 @@ class Manifest(EditorialModel):
 
     @model_validator(mode="after")
     def distinct_ids(self) -> Self:
+        lo, hi = self.calibration_wpm
+        if not 1 <= lo < hi <= 400:
+            raise ValueError("Choose an increasing speech calibration range from 1 to 400 wpm")
         if self.arrival_s and self.timing != "guided":
             raise ValueError("Use guided timing for an authored arrival")
         if self.timing == "guided":
