@@ -61,11 +61,13 @@ def _guided(m: Manifest, spoken: float, padding, rate: int) -> list[float]:
             )
         )
     floor, preferred, ceiling = zip(*bounds, strict=True)
-    wanted = round(m.target_s * rate) - round(spoken * rate)
+    arrival = round(m.arrival_s * rate)
+    wanted = round(m.target_s * rate) - round(spoken * rate) - arrival
     if not sum(floor) <= wanted <= sum(ceiling):
         raise ValueError(
             f"Cannot fit {m.target_s:g} s with these takes and protected rests. "
-            f"Feasible length {spoken + sum(floor) / rate:.3f}–{spoken + sum(ceiling) / rate:.3f} s. "
+            f"Feasible length {spoken + (arrival + sum(floor)) / rate:.3f}–"
+            f"{spoken + (arrival + sum(ceiling)) / rate:.3f} s. "
             "Edit the practice or target, or choose a different take."
         )
     lo, hi = (floor, preferred) if wanted <= sum(preferred) else (preferred, ceiling)

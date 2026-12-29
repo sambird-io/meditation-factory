@@ -219,8 +219,8 @@ class Production:
             "stage": self.state["stage"],
             "issues": self.issues,
             "speech_s": round(self.spoken, 3),
-            "required_silence_s": round(sum(self.pauses), 3),
-            "estimated_duration_s": round(self.spoken + sum(self.pauses), 3),
+            "required_silence_s": round(self.m.arrival_s + sum(self.pauses), 3),
+            "estimated_duration_s": round(self.m.arrival_s + self.spoken + sum(self.pauses), 3),
             "purpose": pacing.purpose(self.m),
             "timing": self.m.timing,
             "pauses_s": self.pauses,
@@ -291,6 +291,8 @@ class Production:
         trims = [s.trim_db for s in segments]
         # Leave the original seven-argument renderer interface usable for a unity mix.
         kwargs = {"trims_db": trims} if any(trims) else {}
+        if self.m.arrival_s and segments[0].id == self.m.segments[0].id:
+            kwargs["arrival_s"] = self.m.arrival_s
         return self.renderer(
             clips,
             pauses,
@@ -324,7 +326,7 @@ class Production:
         # Use the renderer's own checks and measured planner. Keep findings
         # relative to the original clip as well as the assembled timeline.
         spoken, pauses = pacing.measured_plan(self.m, self.profile, paths, cfg.rate)
-        cursor = 0
+        cursor = round(self.m.arrival_s * cfg.rate)
         spans, takes, rows = [], [], []
         for i, (segment, path, gap) in enumerate(
             zip(self.m.segments, paths, pauses, strict=True), 1
@@ -389,6 +391,8 @@ class Production:
             raise ValueError("Prepared recording changed")
         layers = []
         for layer in [] if dry else self.layers:
+            if layer.kind == "stem" and (a or b != len(ids)):
+                raise ValueError("Select the complete aligned scene or sample the voice with --dry")
             if (
                 layer.path
                 and checksum(layer.asset(self.store.root)) != self.snapshot["assets"][layer.path]

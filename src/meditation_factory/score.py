@@ -108,10 +108,23 @@ def performance_issues(m: Manifest, cfg, spoken, root=None) -> list[str]:
     """Apply the same checks at script import, planning and production."""
     profile = cfg.voices[m.narration]
     findings = []
-    for layer in cfg.beds[m.ambience]:
+    layers = cfg.beds[m.ambience]
+    if any(layer.kind == "stem" for layer in layers) and (
+        m.timing != "guided" or any(layer.kind != "stem" for layer in layers)
+    ):
+        findings.append("Use a dedicated stem bed with guided timing")
+    for layer in layers:
         duration = None
         if root is not None and layer.path:
-            duration = sf.info(layer.asset(root)).duration
+            info = sf.info(layer.asset(root))
+            duration = info.duration
+            if layer.kind == "stem" and (
+                info.format not in ("WAV", "WAVEX")
+                or info.channels != 2
+                or info.samplerate != cfg.mastering.rate
+                or info.frames != round(m.target_s * cfg.mastering.rate)
+            ):
+                findings.append("Expected a full-duration stereo WAV stem at the session rate")
         if any(
             item.after_segment > len(m.segments)
             or (duration is not None and item.start_s + item.duration_s > duration)
@@ -159,14 +172,17 @@ def preflight(m: Manifest, cfg, root=None) -> dict:
         "cues": [],
     }
     if m.timing == "guided":
-        data["estimated_minimum_s"] = round(spoken + sum(s.rest.min_s for s in m.segments), 2)
-        data["estimated_maximum_s"] = round(spoken + sum(s.rest.max_s for s in m.segments), 2)
+        fixed = spoken + m.arrival_s
+        data["estimated_minimum_s"] = round(fixed + sum(s.rest.min_s for s in m.segments), 2)
+        data["estimated_maximum_s"] = round(fixed + sum(s.rest.max_s for s in m.segments), 2)
+        if m.arrival_s:
+            data["arrival_s"] = m.arrival_s
     try:
         pauses = pacing.plan(m, profile, spoken, rate=cfg.mastering.rate)
     except ValueError as exc:
         issues.append(str(exc))
         return data
-    data["estimated_duration_s"] = round(spoken + sum(pauses), 3)
+    data["estimated_duration_s"] = round(m.arrival_s + spoken + sum(pauses), 3)
     if m.timing == "target" and abs(spoken + sum(pauses) - m.target_s) > cfg.tolerance_s:
         issues.append("Target and estimated duration differ. Review the script and rests")
     for segment, gap, line in zip(m.segments, pauses, lines, strict=True):

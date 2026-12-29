@@ -203,9 +203,11 @@ def stereo(path: Path) -> dict[str, float]:
     }
 
 
-def _window(f, start, end):
+def _window(f, start, end, *, reference=None, gain=None):
     """100 ms stereo RMS, measured per channel to avoid phase cancellation."""
     f.seek(start)
+    if reference is not None:
+        reference.seek(start)
     n = f.samplerate // 10
     values = []
     while end - start >= n:
@@ -213,13 +215,18 @@ def _window(f, start, end):
         x = f.read(count * n, always_2d=True, dtype="float32")
         if len(x) != count * n or not np.all(np.isfinite(x)):
             raise ValueError("Missing or invalid audio in a rest")
+        if reference is not None:
+            expected = reference.read(count * n, always_2d=True, dtype="float32")
+            if expected.shape != x.shape or not np.all(np.isfinite(expected)):
+                raise ValueError("Missing or invalid stem reference")
+            x -= expected * gain
         power = np.mean(x.reshape(count, n, -1) ** 2, axis=1).max(axis=1)
         values.extend(_level(power).tolist())
         start += len(x)
     return [round(float(d), 1) for d in np.percentile(values, [20, 95])]
 
 
-def inspect_rests(out: Path, spans, frames, rate, limit, cues, issues):
+def inspect_rests(out: Path, spans, frames, rate, limit, cues, issues, *, reference_gain=None):
     """Trace persistent sound through inserted gaps, excluding encoder edge spill."""
     results = []
     with (
@@ -242,7 +249,17 @@ def inspect_rests(out: Path, spans, frames, rate, limit, cues, issues):
                 row[name] = {"floor_dbfs": floor, "p95_dbfs": high}
             results.append(row)
             loudest = max(row["mobile"]["floor_dbfs"], row["master"]["floor_dbfs"])
-            if limit is not None and loudest > limit:
+            assessed = loudest
+            if reference_gain is not None:
+                # Only full-length calibrated stems qualify. Never estimate a best-fit
+                # gain from the mix. Keep absolute floors and cues for listening.
+                for name, file in (("master", master), ("mobile", mobile)):
+                    floor, high = _window(file, start, stop, reference=bed, gain=reference_gain)
+                    row[name].update(residual_floor_dbfs=floor, residual_p95_dbfs=high)
+                    if limit is not None and high > limit + 6:
+                        issues.append(f"Unexpected {name} residual in rest after segment {i + 1}")
+                assessed = max(row[k]["residual_floor_dbfs"] for k in ("master", "mobile"))
+            if limit is not None and assessed > limit:
                 issues.append(
                     f"Persistent sound above {limit:g} dBFS in rest after segment {i + 1}"
                 )

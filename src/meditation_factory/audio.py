@@ -15,7 +15,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
-from . import acoustics, consistency, continuity, hiss, proximity
+from . import acoustics, consistency, continuity, hiss, proximity, scenes
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -51,10 +51,10 @@ class Placement(BaseModel):
 
 class Layer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    kind: Literal["rain", "surf", "file"]
+    kind: Literal["rain", "surf", "file", "stem"]
     path: str | None = None
     license: str | None = None
-    level_db: float = Field(default=-24, ge=-60, le=-6)
+    level_db: float = Field(default=-24, ge=-60, le=0)
     duck_db: float = Field(default=6, ge=0, le=24)
     burst_margin_db: float | None = Field(default=None, ge=2, le=18)
     seed: int = Field(default=1, ge=0)
@@ -64,7 +64,20 @@ class Layer(BaseModel):
 
     @model_validator(mode="after")
     def check_asset(self) -> Self:
-        if self.kind == "file":
+        if self.kind == "stem":
+            if (
+                "level_db" not in self.model_fields_set
+                or self.duck_db
+                or self.placements
+                or self.highpass_hz
+                or self.burst_margin_db is not None
+            ):
+                raise ValueError(
+                    "Pre-mixed stems require explicit gain, zero ducking and no effects"
+                )
+        elif self.level_db > -6:
+            raise ValueError("Relative bed level cannot exceed -6 dB")
+        if self.kind in ("file", "stem"):
             if not self.path or not (self.license or "").strip():
                 raise ValueError("File layers need a workspace path and license record")
             if Path(self.path).is_absolute() or ".." in Path(self.path).parts:
@@ -381,7 +394,10 @@ def render(
     title: str,
     *,
     trims_db: list[float] | None = None,
+    arrival_s: float = 0,
 ) -> dict:
+    if not 0 <= arrival_s <= 30:
+        raise ValueError("Arrival must be between 0 and 30 seconds")
     if not clips or len(clips) != len(pauses) or any(not math.isfinite(p) or p < 0 for p in pauses):
         raise ValueError("Supply one nonnegative pause per clip")
     if trims_db is not None and (
@@ -396,6 +412,8 @@ def render(
     master, mobile = out / "master.wav", out / "mobile.mp3"
     with sf.SoundFile(voice, "w", cfg.rate, 1, subtype="FLOAT") as stem:
         silence = np.zeros(cfg.rate, dtype="float32")
+        if arrival_s:
+            stem.write(np.zeros(round(arrival_s * cfg.rate), dtype="float32"))
         for i, (clip, pause) in enumerate(zip(clips, pauses, strict=True), start=1):
             positions = []
             source = {}
@@ -479,7 +497,14 @@ def render(
         issues.append("Inconsistent processed narration levels")
     if max(levels) - min(levels) > cfg.max_spread_db:
         issues.append("Inconsistent segment levels")
-    bed_db = _bed(layers, cfg, bed, root, spans, frames, float(np.median(levels)))
+    printed = any(layer.kind == "stem" for layer in layers)
+    if printed:
+        stats = scenes.combine(layers, cfg, bed, root, spans, frames)
+        bed_db = stats["max_speech_bed_dbfs"]
+        if stats["max_100ms_channel_dbfs"] > min(finished_levels) - 6:
+            issues.append("Sound event too loud relative to the narration")
+    else:
+        bed_db = _bed(layers, cfg, bed, root, spans, frames, float(np.median(levels)))
     if min(min(levels), min(finished_levels)) - bed_db < cfg.min_voice_margin_db:
         issues.append("Ambience may mask narration")
 
@@ -492,7 +517,8 @@ def render(
     graph = mix + f"volume={gain}dB"
     # Preserve silence and natural dynamics by avoiding automatic gain riding.
     ceiling = cfg.true_peak_db - 1
-    if raw["true_peak_db"] + gain > ceiling:
+    limited = raw["true_peak_db"] + gain > ceiling
+    if limited:
         graph += (
             f",aresample={cfg.rate * 4},alimiter=limit={_gain(ceiling)}:attack=5:"
             f"release=100:level=false:latency=true,aresample={cfg.rate}"
@@ -528,7 +554,14 @@ def render(
         if reading["true_peak_db"] > cfg.true_peak_db:
             issues.append(f"True peak too high in {path.name}")
     rests = acoustics.inspect_rests(
-        out, spans, frames, cfg.rate, cfg.max_rest_floor_dbfs, acoustic, issues
+        out,
+        spans,
+        frames,
+        cfg.rate,
+        cfg.max_rest_floor_dbfs,
+        acoustic,
+        issues,
+        reference_gain=_gain(gain) if printed else None,
     )
     probes = hiss.verify(out, spans, takes, cfg.rate, cfg.max_hiss_dbfs, acoustic, issues)
     balance = consistency.inspect(out, spans, takes, cfg, acoustic, issues)
@@ -539,6 +572,8 @@ def render(
         "metrics": metrics,
         "segment_db": levels,
         "speech_bed_db": bed_db,
+        "mastering": {"before": raw, "gain_db": round(gain, 4), "limiter": limited},
+        **({"stems": stats} if printed else {}),
         "speech_frames": spans,
         "acoustic_cues": acoustic,
         "rests": rests,

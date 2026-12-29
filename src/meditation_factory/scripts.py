@@ -87,6 +87,7 @@ class Manifest(EditorialModel):
     objective: Line
     target_s: float = Field(gt=0)
     timing: Literal["target", "natural", "guided"] = "target"
+    arrival_s: float = Field(default=0, ge=0, le=30)
     purpose: Literal["morning", "grounding", "reflective", "breathing", "sleep"] | None = None
     category: Line
     language: Language
@@ -100,6 +101,13 @@ class Manifest(EditorialModel):
     closing: Line = "Soften the last phrase without dropping the final word."
     artwork: Line | None = None
     segments: list[Segment] = Field(min_length=1)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        fields = handler(self)
+        if not self.arrival_s:
+            fields.pop("arrival_s", None)
+        return fields
 
     @field_validator("artwork")
     @classmethod
@@ -115,6 +123,8 @@ class Manifest(EditorialModel):
 
     @model_validator(mode="after")
     def distinct_ids(self) -> Self:
+        if self.arrival_s and self.timing != "guided":
+            raise ValueError("Use guided timing for an authored arrival")
         if self.timing == "guided":
             if any(s.rest is None for s in self.segments):
                 raise ValueError("Guided timing requires a rest after every passage")
