@@ -1,6 +1,7 @@
 """Cross-check built stems, job status and the human listening boundary."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -280,3 +281,17 @@ def test_composed_holds_are_excluded_only_from_their_own_spoken_span(tmp_path):
         assert not rate_info["calibration"]["within_range"]
     assert result["passages"][1]["hold_s"] == 0
     assert p.sample("s02", "s02", dry=True)["pacing"]["hold_s"] == 0
+
+
+def test_new_cap_keeps_verified_mix_until_the_next_render(job):
+    p = test_pipeline.authorize(job())
+    p.produce()
+    build = p.qa()["build"]
+    p.authorize(Decimal(1), ["s01"])
+    status = p.status()
+    assert status["stage"] == "approved for generation"
+    assert status["lifecycle"] == p.qa()["lifecycle"] == "validated"
+    assert status["technical_passed"] and status["build"] == build
+    assert not status["release_approved"]
+    p.produce(["s01"])
+    assert p.status()["lifecycle"] == "qa_passed" and p.state["build"] != build

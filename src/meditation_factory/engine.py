@@ -757,7 +757,9 @@ class Production:
             mock=mock,
         )
         lifecycle = state["stage"].replace(" ", "_")
-        if lifecycle == "quality_checked":
+        if lifecycle == "approved_for_generation":
+            lifecycle = "validated"
+        elif lifecycle == "quality_checked":
             lifecycle = "awaiting_human_review" if report["audited"] else "qa_passed"
         elif lifecycle == "published" and state.get("sandbox"):
             lifecycle = "sandbox_exported"
