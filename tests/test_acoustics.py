@@ -22,6 +22,62 @@ def sine(rate=48000, hz=185, duration=1, gain=0.125):
     )
 
 
+@pytest.mark.parametrize("rate", [16000, 44100, 48000])
+def test_detached_ringing_at_either_edge_and_in_preroll(rate):
+    x = np.zeros(rate * 4, dtype="float32")
+    x[2 * rate : 3 * rate] = sine(rate)
+    for start in (0.005, 1.1, 3.98):
+        i = round(start * rate)
+        pulse = sine(rate, 880, 0.016, 0.013)
+        x[i : i + len(pulse)] = pulse
+    original = x.copy()
+    report = acoustics.inspect_take(x, rate)
+    assert [e["at_s"] for e in report["isolated_sounds"]] == pytest.approx(
+        [0.005, 1.1, 3.98], abs=0.002
+    )
+    assert np.array_equal(original, x)
+
+
+def test_detached_sound_check_excludes_nearby_consonants_and_sustained_air():
+    r = 48000
+    x = np.zeros(2 * r, dtype="float32")
+    x[: r // 10] = sine(r, 1300, 0.1, 0.01)
+    x[r - 4800 : r - 4560] = 0.014
+    x[r:] = sine(r)
+    assert not acoustics.inspect_take(x, r)["isolated_sounds"]
+
+
+def test_low_frequency_decay_does_not_hide_ringing_click():
+    r = 48000
+    x = np.zeros(r * 2)
+    x[r:] = sine(r)
+    x[240:1008] = sine(r, 760, 0.016, 0.012)
+    t = np.arange(r // 4) / r
+    x[: len(t)] += 0.002 * np.sin(2 * np.pi * 6 * t) * np.exp(-4 * t)
+    (event,) = acoustics.inspect_take(x, r)["isolated_sounds"]
+    assert event["at_s"] == pytest.approx(0.005, abs=0.002)
+
+
+def test_delivery_channels_and_mono_downmix(tmp_path):
+    x = sine(duration=2)
+    path = tmp_path / "output.wav"
+    for scale, expected, loss in [(1, 0, 0), (0.5, 6.021, 0.458), (-1, 0, 100)]:
+        sf.write(path, np.stack((x, scale * x), axis=1), 48000, subtype="FLOAT")
+        checks = acoustics.stereo(path)
+        assert checks["left_minus_right_db"] == pytest.approx(expected, abs=0.002)
+        assert (
+            checks["mono_loss_db"] >= 100
+            if scale < 0
+            else (checks["mono_loss_db"] == pytest.approx(loss, abs=0.002))
+        )
+    sf.write(path, x * 0, 48000)
+    with pytest.raises(ValueError, match="Invalid stereo"):
+        acoustics.stereo(path)
+    sf.write(path, np.zeros((100, 2)), 48000)
+    with pytest.raises(ValueError, match="Silent stereo"):
+        acoustics.stereo(path)
+
+
 @pytest.mark.parametrize("rate", [44100, 48000])
 def test_click_filter_preserves_breath_and_speech(rate):
     # Impulse, sustained soft air, a stop directly before voicing, then a vowel.

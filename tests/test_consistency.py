@@ -81,6 +81,7 @@ def test_local_benchmark_has_no_workspace_or_approval(tmp_path, capsys):
     assert cli.main(["-w", str(root), "benchmark", str(p)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result.pop("lufs") < -10 and result.pop("true_peak_db") < 0
+    assert result.pop("lra_lu") >= 0
     assert result == {"file": "test.wav", **consistency.benchmark(p)}
     assert not root.exists()
 

@@ -129,6 +129,7 @@ def test_no_context_preserves_existing_cache_key(tmp_path):
             "watch_words",
             "dictionaries",
             "rights",
+            "commercial_use",
             "usd_per_k",
             "sentence_s",
             "paragraph_s",
@@ -143,3 +144,16 @@ def test_no_context_preserves_existing_cache_key(tmp_path):
             None,
         ]
     )
+
+
+def test_clearance_changes_revision_without_charging_for_new_speech(tmp_path):
+    save(tmp_path / "workspace.json", {})
+    store = Store(tmp_path)
+    original = Production(store, example())
+    keys = list(original.take_keys())
+    profile = store.cfg.voices[original.m.narration]
+    profile.commercial_use = True
+    profile.rights = "Updated test scope"
+    revised = Production(store, example())
+    assert revised.rev != original.rev
+    assert list(revised.take_keys()) == keys

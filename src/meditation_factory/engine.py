@@ -7,12 +7,13 @@ import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol
 from uuid import uuid4
 
 import soundfile as sf
 
-from . import audio, learning, pacing, quality, scripts
+from . import audio, continuity, learning, pacing, quality, release, score, scripts
 from .recordings import Recorded
 from .reviewer import player
 from .voices import VOICES, Line, Profile, TransientError, Voice
@@ -29,6 +30,8 @@ class Renderer(Protocol):
         out: Path,
         root: Path,
         title: str,
+        *,
+        trims_db: list[float] | None = None,
     ) -> dict: ...
 
 
@@ -70,39 +73,24 @@ class Production:
             for i, s in enumerate(manifest.segments)
         ]
         self.issues = [issue for check in checks for issue in check(manifest, cfg.editorial)]
-        for layer in self.layers:
-            if layer.placements:
-                duration = sf.info(layer.asset(store.root)).duration
-                for item in layer.placements:
-                    if (
-                        item.after_segment > len(self.lines)
-                        or item.start_s + item.duration_s > duration
-                    ):
-                        self.issues.append("Ambience placement outside source or script")
-        if self.profile.provider == "recorded" and (
-            self.profile.pronunciation or self.profile.dictionaries
-        ):
-            self.issues.append("Apply pronunciation rules before importing a recorded take")
-        if self.profile.pronunciation:
-            pronounced = manifest.model_copy(
-                update={
-                    "segments": [
-                        s.model_copy(update={"text": line.text})
-                        for s, line in zip(manifest.segments, self.lines, strict=True)
-                    ]
-                }
-            )
-            self.issues += scripts.review(pronounced, cfg.editorial)
+        self.issues.extend(score.performance_issues(manifest, cfg, spoken, store.root))
         self.job = f"{manifest.id}/v{manifest.version}"
         self.base = store.private / self.job
+        # Unrelated voices and soundscapes do not belong to this revision. Adding
+        # a new profile must not orphan the current mix or its listening history.
+        profile_settings = cfg.model_dump(mode="json")
+        profile_settings["voices"] = {
+            manifest.narration: profile_settings["voices"][manifest.narration]
+        }
+        profile_settings["beds"] = {manifest.ambience: profile_settings["beds"][manifest.ambience]}
         self.snapshot = {
             "manifest": manifest.model_dump(mode="json"),
-            "workspace": cfg.model_dump(mode="json"),
+            "workspace": profile_settings,
             "voice": self.voice.identity(),
             "assets": {
                 layer.path: checksum(layer.asset(store.root)) for layer in self.layers if layer.path
             },
-            "engine": "0.7.0",
+            "engine": "0.8.0",
         }
         if isinstance(self.voice, Recorded):
             self.snapshot["recordings"] = self.voice.records
@@ -119,9 +107,9 @@ class Production:
         self.spoken = sum(len(line.text.split()) * 60 / self.profile.wpm for line in self.lines)
         if isinstance(self.voice, Recorded):
             files = [self.voice.files[s.text] for s in manifest.segments]
-            self.spoken = sum(sf.info(f).duration for f in files)
-            padding = pacing.padding_for(files) if manifest.timing == "natural" else None
-            self.pauses = pacing.plan(manifest, self.profile, self.spoken, padding)
+            self.spoken, self.pauses = pacing.measured_plan(
+                manifest, self.profile, files, cfg.mastering.rate
+            )
         else:
             self.pauses = pauses_for(manifest, self.profile, self.spoken)
         if (
@@ -137,9 +125,10 @@ class Production:
             raise ValueError(f"Current stage {self.state['stage']}. Requires {' or '.join(stages)}")
 
     def transition(self, stage: str, by: str = "", **data):
-        self.state.update(stage=stage, **data)
-        self.state["events"].append({"stage": stage, "by": by, "time": now()})
-        save(self.file, self.state)
+        event = {"stage": stage, "by": by, "time": now()}
+        updated = dict(self.state, stage=stage, events=[*self.state["events"], event], **data)
+        save(self.file, updated)
+        self.state = updated
 
     def reviewer(self, by: str):
         people = self.store.cfg.reviewers
@@ -168,6 +157,8 @@ class Production:
                 "neighbour_context",
                 "watch_words",
                 "rights",
+                "commercial_use",
+                "human_performance",
                 "usd_per_k",
                 "sentence_s",
                 "paragraph_s",
@@ -191,7 +182,22 @@ class Production:
     def cached(self, key: str) -> bool:
         path = self.cache / f"{key}.wav"
         meta = path.with_suffix(".json")
-        return path.is_file() and meta.is_file() and read(meta)["sha256"] == checksum(path)
+        if path.is_symlink() or meta.is_symlink():
+            raise ValueError(f"Invalid cached take {key}. Restore local files")
+        if not path.exists() and not meta.exists():
+            return False
+        # A partial write or modified file isn't a licence to spend again.
+        # Keep the evidence for recovery. An explicit --redo uses a fresh key.
+        try:
+            receipt = read(meta)
+            valid = isinstance(receipt, dict) and receipt.get("sha256") == checksum(path)
+        except (OSError, ValueError):
+            valid = False
+        if not valid:
+            raise ValueError(
+                f"Invalid cached take {key}. Restore the WAV and receipt or redo the segment"
+            )
+        return True
 
     def estimate(self, redo=None) -> dict:
         if redo and (
@@ -227,7 +233,7 @@ class Production:
                 / Decimal(
                     str(
                         self.m.target_s
-                        if self.m.timing == "target"
+                        if self.m.timing != "natural"
                         else self.spoken + sum(self.pauses)
                     )
                 )
@@ -267,9 +273,106 @@ class Production:
     def _measure(report, manifest, pauses):
         report["pauses_s"] = pauses
         report["pacing"] = pacing.summary(manifest, report)
+        if manifest.timing == "guided":
+            for i, take in enumerate(report.get("takes", []), 1):
+                if take.get("source", {}).get("isolated_sounds"):
+                    report["issues"].append(f"Isolated sound in passage {i}. Check the recording")
+            rests = report["pacing"].get("rests", [])
+            if len(rests) != len(manifest.segments):
+                report["issues"].append("Missing measured practice intervals")
+            for rest in rests:
+                if not rest["within_bounds"]:
+                    report["issues"].append(f"{rest['segment']}: measured rest outside bounds")
         report["passed"] = report["technical_passed"] = report["passed"] and not report["issues"]
         report["human_review_required"] = True
         report["release_approved"] = False
+
+    def _mix(self, clips, pauses, layers, out, segments):
+        trims = [s.trim_db for s in segments]
+        # Leave the original seven-argument renderer interface usable for a unity mix.
+        kwargs = {"trims_db": trims} if any(trims) else {}
+        return self.renderer(
+            clips,
+            pauses,
+            layers,
+            self.store.cfg.mastering,
+            out,
+            self.store.root,
+            self.m.title,
+            **kwargs,
+        )
+
+    def inspect(self):
+        """Check prepared or already generated speech. No calls, mix or state mutation."""
+        paths = []
+        keys = set()
+        for name, line, key in self.take_keys():
+            if isinstance(self.voice, Recorded):
+                path = self.voice.files[line.text]
+                if checksum(path) != self.voice.records[name]["sha256"]:
+                    raise ValueError(f"Prepared recording changed for {name}")
+            elif self.cached(key):
+                path = self.cache / f"{key}.wav"
+            else:
+                raise ValueError(f"No local take for {name}. Inspect only after recording")
+            paths.append(path)
+            keys.add(checksum(path))
+        issues = list(self.issues)
+        if len(keys) != len(paths):
+            issues.append("Identical narration takes detected")
+        cfg = self.store.cfg.mastering
+        # Use the renderer's own checks and measured planner. Keep findings
+        # relative to the original clip as well as the assembled timeline.
+        spoken, pauses = pacing.measured_plan(self.m, self.profile, paths, cfg.rate)
+        cursor = 0
+        spans, takes, rows = [], [], []
+        for i, (segment, path, gap) in enumerate(
+            zip(self.m.segments, paths, pauses, strict=True), 1
+        ):
+            source = {}
+            before = len(issues)
+            x, level = audio._segment(path, cfg, i, issues, source=source)
+            spans.append((cursor, cursor + len(x)))
+            takes.append({**continuity.describe(x, cfg.rate), "level_db": level, "source": source})
+            rows.append(
+                {
+                    "segment": segment.id,
+                    "sha256": checksum(path),
+                    "clip_start_s": cursor / cfg.rate,
+                    "duration_s": len(x) / cfg.rate,
+                    "active_edges": source["active_edges"],
+                    "isolated_sounds": source["isolated_sounds"],
+                    "impulses": source["impulses"],
+                    "issues": issues[before:],
+                }
+            )
+            cursor += len(x) + round(gap * cfg.rate)
+        report = {
+            "revision": self.rev,
+            "inspection_only": True,
+            "release_approved": False,
+            "duration_s": cursor / cfg.rate,
+            "clip_s": spoken,
+            "rate": cfg.rate,
+            "takes": takes,
+            "speech_frames": spans,
+            "issues": issues,
+            "pauses_s": pauses,
+            "transitions": continuity.compare(takes, spans, cfg.rate),
+        }
+        report["pacing"] = pacing.summary(self.m, report)
+        if self.m.timing == "guided":
+            for row, rest in zip(rows, report["pacing"]["rests"], strict=True):
+                for event in row["isolated_sounds"]:
+                    row["issues"].append(f"Isolated sound at {event['at_s']} s in source")
+                if not rest["within_bounds"]:
+                    row["issues"].append("Practice interval outside bounds")
+                issues.extend(
+                    f"{row['segment']}: {msg}" for msg in row["issues"] if msg not in issues
+                )
+        report["takes"] = rows
+        report["passed"] = not issues
+        return report
 
     def sample(self, first: str, last: str, *, dry=False):
         """Local mix study. Never request speech, write a build or change review state."""
@@ -303,17 +406,19 @@ class Production:
                 layers.append(layer.model_copy(update={"placements": local}))
         folder = self.store.private / "samples" / self.job / self.rev / uuid4().hex
         folder.mkdir(parents=True)
-        report = self.renderer(
-            clips,
-            self.pauses[a:b],
-            layers,
-            self.store.cfg.mastering,
-            folder,
-            self.store.root,
-            self.m.title,
-        )
+        pauses = self.pauses[a:b]
+        if b < len(ids) and self.m.timing == "guided":
+            # The complete mix already credits the next recording's quiet lead.
+            # Preserve that space even when the next recording is outside the study.
+            following = self.voice.files[self.m.segments[b].text]
+            if checksum(following) != following.stem:
+                raise ValueError("Prepared recording changed")
+            pauses[-1] += (
+                pacing.padding_for([clips[-1], following])[0] - pacing.padding_for([clips[-1]])[0]
+            )
+        report = self._mix(clips, pauses, layers, folder, self.m.segments[a:b])
         excerpt = self.m.model_copy(update={"segments": self.m.segments[a:b]})
-        self._measure(report, excerpt, self.pauses[a:b])
+        self._measure(report, excerpt, pauses)
         report.update(
             sample=True,
             revision=self.rev,
@@ -357,19 +462,20 @@ class Production:
             if not self.cached(key):
                 self._generate(line, key, path)
                 generated.append(name)
+            sha = checksum(path)
+            if isinstance(self.voice, Recorded) and sha != self.voice.records[name]["sha256"]:
+                raise ValueError(f"Cached audio differs from prepared take {name}")
             clips.append(path)
-            sources[name] = {"key": key, "sha256": checksum(path)}
+            sources[name] = {"key": key, "sha256": sha}
         self.transition("generated", sources=sources)
-        actual = sum(sf.info(p).duration for p in clips)
-        padding = pacing.padding_for(clips) if self.m.timing == "natural" else None
-        pauses = pacing.plan(self.m, self.profile, actual, padding)
+        actual, pauses = pacing.measured_plan(
+            self.m, self.profile, clips, self.store.cfg.mastering.rate
+        )
         build = uuid4().hex
         out = self.dir / build
         out.mkdir()
-        report = self.renderer(
-            clips, pauses, self.layers, self.store.cfg.mastering, out, self.store.root, self.m.title
-        )
-        expected = self.m.target_s if self.m.timing == "target" else actual + sum(pauses)
+        report = self._mix(clips, pauses, self.layers, out, self.m.segments)
+        expected = self.m.target_s if self.m.timing != "natural" else actual + sum(pauses)
         if abs(report["duration_s"] - expected) > self.store.cfg.tolerance_s:
             report["issues"].append("Actual duration outside tolerance")
         if len({s["sha256"] for s in sources.values()}) != len(clips):
@@ -401,11 +507,26 @@ class Production:
     def _checked_files(self):
         if not self.state.get("build"):
             raise ValueError("Render first")
+        if digest(read(self.dir / "inputs.json")) != self.rev:
+            raise ValueError("Revision input mismatch")
         out = self.dir / self.state["build"]
-        if not {"quality.json", "mobile.mp3"} <= self.state["hashes"].keys():
+        required = {"quality.json", "mobile.mp3", "production.json", "costs.json", "transcript.txt"}
+        if self.renderer is audio.render:
+            required.update(("master.wav", "voice.wav", "bed.wav"))
+        if self.state.get("audited"):
+            required.update(("sheet.json", "review.html", "evidence.json", "cross-checks.json"))
+        if not required <= self.state["hashes"].keys():
             raise ValueError("Incomplete build checksums")
+        if out.is_symlink() or out.parent.resolve() != self.dir.resolve():
+            raise ValueError("Unexpected build directory")
         for name, value in self.state["hashes"].items():
-            if checksum(out / name) != value:
+            path = out / name
+            if (
+                name != path.name
+                or path.is_symlink()
+                or not path.is_file()
+                or checksum(path) != value
+            ):
                 raise ValueError(f"Checksum mismatch for {name}")
         return out
 
@@ -427,11 +548,16 @@ class Production:
             sheet = self._sheet(out)
             report.update(audit_summary=sheet["summary"], review=str(out / "review.html"))
             if reviewed:
-                self._validate_assessment(out, sheet)
+                scores = self._validate_assessment(out, sheet)
+                report["weighted_score"] = float(scores.weighted())
             report["pending_listening_decisions"] = (
                 0 if reviewed else len(sheet["words"]) + len(sheet["cues"])
             )
+        if not mock and state["stage"] in {"approved", "published"}:
+            self._validate_clearance(out)
         report.update(
+            commercial_profile=self.profile.commercial_use and bool(self.profile.rights.strip()),
+            clearance_recorded="clearance.json" in state["hashes"],
             human_review_required=not reviewed,
             release_approved=bool(
                 report["technical_passed"]
@@ -443,6 +569,59 @@ class Production:
             mock=mock,
         )
         return report
+
+    def _record_review(self, out, files, stage, by="", *, retire=(), **data):
+        """Stage new records and retain superseded evidence outside the active build."""
+        with TemporaryDirectory(dir=self.dir, prefix="review-") as folder:
+            pending = Path(folder)
+            hashes = {**self.state["hashes"]}
+            for name, value in files.items():
+                if name == "review.html":
+                    (pending / name).write_text(value, encoding="utf8")
+                else:
+                    save(pending / name, value)
+                hashes[name] = checksum(pending / name)
+            for name in retire:
+                hashes.pop(name, None)
+            existing = set(files).union(retire)
+            if any(
+                (out / name).is_symlink()
+                or ((out / name).exists() and name not in self.state["hashes"])
+                for name in existing
+            ):
+                raise ValueError("Preserve untracked review evidence before continuing")
+            original = self.state
+            if read(self.file) != original:
+                raise ValueError("Review state changed. Reload before continuing")
+            if (
+                hashes == self.state["hashes"]
+                and self.state["stage"] == stage
+                and all(self.state.get(k) == v for k, v in data.items())
+            ):
+                return
+            previous = self.dir / "review-history" / out.name / uuid4().hex
+            old = existing.intersection(self.state["hashes"])
+            moved, written = [], []
+            if old:
+                # Persist the last complete index alongside the original files. A
+                # forced process exit leaves a recoverable, never auto-approved copy.
+                save(previous / "state.json", self.state)
+            try:
+                for name in sorted(old):
+                    (out / name).replace(previous / name)
+                    moved.append(name)
+                for name in files:
+                    (pending / name).replace(out / name)
+                    written.append(name)
+                self.transition(stage, by, hashes=hashes, **data)
+            except BaseException:
+                # Never roll back files if the atomic state replacement succeeded.
+                if read(self.file) == original:
+                    for name in written:
+                        (out / name).unlink(missing_ok=True)
+                    for name in moved:
+                        (previous / name).replace(out / name)
+                raise
 
     def audit(self, evidence, comparisons=()):
         self.require("quality checked", "human reviewed", "approved")
@@ -462,17 +641,28 @@ class Production:
         )
         comparisons = list(comparisons)
         quality.cross_check(sheet, comparisons, report["duration_s"])
-        sheet.update(watch=notes, rejected_segments=blocked, title=self.m.title)
-        save(out / "evidence.json", evidence)
-        save(out / "cross-checks.json", comparisons)
-        save(out / "sheet.json", sheet)
-        (out / "review.html").write_text(player(sheet), encoding="utf8")
-        hashes = {**self.state["hashes"]}
-        hashes.pop("assessment.json", None)
-        for name in ("evidence.json", "cross-checks.json", "sheet.json", "review.html"):
-            hashes[name] = checksum(out / name)
-        self.transition(
-            "quality checked", hashes=hashes, audited=True, listener=None, notes=None, approver=None
+        sheet.update(
+            watch=notes, rejected_segments=blocked, title=self.m.title, weights=release.WEIGHTS
+        )
+        timing = report.get("pacing", {})
+        sheet["rests"] = [
+            {**rest, "at_s": item["at_s"]}
+            for rest, item in zip(timing.get("rests", []), timing.get("passages", []), strict=False)
+        ]
+        self._record_review(
+            out,
+            {
+                "evidence.json": evidence,
+                "cross-checks.json": comparisons,
+                "sheet.json": sheet,
+                "review.html": player(sheet),
+            },
+            "quality checked",
+            retire=("assessment.json", "clearance.json"),
+            audited=True,
+            listener=None,
+            notes=None,
+            approver=None,
         )
         return {
             "summary": sheet["summary"],
@@ -508,7 +698,23 @@ class Production:
     def _validate_assessment(self, out, sheet):
         if "assessment.json" not in self.state["hashes"]:
             raise ValueError("Missing human assessment")
-        quality.validate_review(read(out / "assessment.json"), sheet, self.state["listener"])
+        release.independent(self.state["editor"], self.state["listener"])
+        checked = quality.validate_review(
+            read(out / "assessment.json"), sheet, self.state["listener"]
+        )
+        return release.Listening.model_validate(checked["listening"])
+
+    def clearance(self):
+        """A blank form with fingerprints for this reviewed script and delivery."""
+        self._sheet(self.verified())
+        return release.template(self.snapshot, self.state)
+
+    def _validate_clearance(self, out):
+        if "clearance.json" not in self.state["hashes"] or not self.state.get("approver"):
+            raise ValueError("Missing clearance or approver")
+        release.validate(
+            read(out / "clearance.json"), self.snapshot, self.state, self.state["approver"]
+        )
 
     def _reviewed(self):
         out = self.verified()
@@ -526,12 +732,14 @@ class Production:
             sheet = self._sheet(out)
             if not assessment:
                 raise ValueError("A completed human assessment is required")
+            release.independent(self.state["editor"], by)
             result = quality.validate_review(assessment, sheet, by)
-            save(out / "assessment.json", result)
-            self.state["hashes"]["assessment.json"] = checksum(out / "assessment.json")
+            return self._record_review(
+                out, {"assessment.json": result}, "human reviewed", by, listener=by, notes=notes
+            )
         self.transition("human reviewed", by, listener=by, notes=notes)
 
-    def approve(self, by: str):
+    def approve(self, by: str, clearance=None):
         self.require("human reviewed")
         self.reviewer(by)
         if self.store.cfg.separate_approver and by in {
@@ -539,7 +747,10 @@ class Production:
             self.state["listener"],
         }:
             raise ValueError("Requires a separate approver")
-        self._reviewed()
+        out = self._reviewed()
+        if self.profile.provider != "mock":
+            proof = release.validate(clearance, self.snapshot, self.state, by)
+            return self._record_review(out, {"clearance.json": proof}, "approved", by, approver=by)
         self.transition("approved", by, approver=by)
 
     def export(self, sandbox: bool = False):
@@ -549,8 +760,8 @@ class Production:
         if self.profile.provider == "mock" and not sandbox:
             raise ValueError("Mock recordings require --sandbox")
         out = self._reviewed()
-        if self.profile.provider == "recorded" and not sandbox and not self.profile.rights.strip():
-            raise ValueError("Document recording rights before publication")
+        if self.profile.provider != "mock":
+            self._validate_clearance(out)
         root = self.store.sandbox if sandbox else self.store.public
         dest = root / self.job
         catalogue = root / "catalogue.json"
@@ -573,7 +784,7 @@ class Production:
         item.update(
             duration_s=read(out / "quality.json")["duration_s"],
             status="sandbox" if sandbox else "published",
-            accessibility={"transcript": True, "synthetic_voice": True},
+            accessibility={"transcript": True, "synthetic_voice": release.synthetic(self.snapshot)},
             assets={
                 n: {"path": f"{self.job}/{n}", "sha256": self.state["hashes"][n]} for n in names
             },
@@ -600,7 +811,14 @@ class Production:
         if not sandbox:
             save(
                 self.store.internal / "proofs" / f"{digest(item)}.json",
-                {"revision": self.rev, "build": out.name, "hashes": self.state["hashes"]},
+                {
+                    "revision": self.rev,
+                    "build": out.name,
+                    "hashes": self.state["hashes"],
+                    "approver": self.state["approver"],
+                    "editor": self.state["editor"],
+                    "listener": self.state["listener"],
+                },
             )
         if item not in data["items"]:
             data["items"].append(item)

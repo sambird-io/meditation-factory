@@ -14,7 +14,7 @@ from typing import Annotated, Protocol
 
 import numpy as np
 import soundfile as sf
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=8)]
 Unit = Annotated[float, Field(ge=0, le=1)]
@@ -34,6 +34,8 @@ class Profile(BaseModel):
         default="ELEVENLABS_VOICE_ID", pattern=r"^ELEVENLABS_VOICE_ID(_[A-Z0-9_]+)?$"
     )
     rights: str = ""
+    commercial_use: bool = Field(default=False, strict=True)
+    human_performance: bool = Field(default=False, strict=True)
     usd_per_k: Money = Decimal("0.08")
     wpm: int = Field(default=105, ge=40, le=240)
     speed: float = Field(default=1.0, ge=0.7, le=1.2)
@@ -50,6 +52,20 @@ class Profile(BaseModel):
     warmth: str = "Quiet and conversational"
     breath: str = "Natural, no added sounds"
     intonation: str = "Let each invitation settle"
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # The existing synthetic default retains the exact snapshot and keys.
+        settings = handler(self)
+        if not self.human_performance:
+            settings.pop("human_performance", None)
+        return settings
+
+    @model_validator(mode="after")
+    def origin(self):
+        if self.human_performance and (self.provider != "recorded" or not self.rights.strip()):
+            raise ValueError("A human performance requires a recorded profile and rights record")
+        return self
 
     def spoken(self, text: str) -> str:
         if not self.pronunciation:

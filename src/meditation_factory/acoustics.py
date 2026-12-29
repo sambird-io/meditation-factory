@@ -108,6 +108,37 @@ def _impulses(db, ref):
         yield pending
 
 
+def _strays(x, n, rate):
+    """Flag detached pre-roll, tail or pause sounds. Never auto-cut a possible breath."""
+    # A short burst plus ringing can escape the narrower impulse test. Include
+    # the file edges and merge nearby cycles of the same event before measuring.
+    # Very low rumble can connect a tick to an otherwise inaudible tail. Filter
+    # the detector input only. Keep a lower support threshold than the peak gate.
+    y = signal.sosfilt(signal.butter(2, 65, fs=rate, btype="highpass", output="sos"), x)
+    step = n / rate
+    db = _level(np.mean(y[: len(y) // n * n].reshape(-1, n) ** 2, axis=1))
+    ref = float(np.percentile(db, 95))
+    threshold = max(-72, ref - 39)
+    active = np.flatnonzero(db > threshold)
+    if not len(active):
+        return []
+    events = []
+    starts = np.r_[0, np.flatnonzero(np.diff(active) * step > 0.12) + 1]
+    for a, b in zip(active[starts], active[np.r_[starts[1:] - 1, -1]] + 1, strict=True):
+        if (b - a) * step > 0.028:
+            continue
+        peak = float(db[a:b].max())
+        if peak > max(-60, ref - 32):
+            events.append(
+                {
+                    "at_s": round(float(a * step), 4),
+                    "duration_ms": round(float((b - a) * step * 1000), 2),
+                    "peak_ms_dbfs": round(peak, 1),
+                }
+            )
+    return events
+
+
 def inspect_take(x, rate, soften=False):
     """Measure before EQ and levelling. Only duck isolated impulses in quiet handles."""
     n = round(rate / 1000)
@@ -146,7 +177,30 @@ def inspect_take(x, rate, soften=False):
             "duration_s": round(float((b - a) / 25), 2),
             "floor_dbfs": round(float(np.percentile(levels[a:b], 20)), 1),
         }
-    return {"quiet_window": floor, "impulses": events, "active_edges": edges}
+    return {
+        "quiet_window": floor,
+        "impulses": events,
+        "active_edges": edges,
+        "isolated_sounds": _strays(x, n, rate),
+    }
+
+
+def stereo(path: Path) -> dict[str, float]:
+    """Check decoded stereo and a mono downmix in bounded memory, before rounding."""
+    left = right = mono = 0.0
+    for block in sf.blocks(path, blocksize=65536, always_2d=True, dtype="float32"):
+        if block.shape[1] != 2 or not np.all(np.isfinite(block)):
+            raise ValueError("Invalid stereo audio")
+        a, b = block.T
+        left += float(np.sum(a * a, dtype=np.float64))
+        right += float(np.sum(b * b, dtype=np.float64))
+        mono += float(np.sum((a + b) ** 2, dtype=np.float64)) / 4
+    if not left + right:
+        raise ValueError("Silent stereo delivery")
+    return {
+        "left_minus_right_db": round(float(_level(left) - _level(right)), 3),
+        "mono_loss_db": round(float(_level((left + right) / 2) - _level(mono)), 3),
+    }
 
 
 def _window(f, start, end):

@@ -1,5 +1,6 @@
 """Silence belongs to the timeline. Never resample or stretch words to fit a target."""
 
+import math
 import re
 from dataclasses import asdict, dataclass
 
@@ -46,7 +47,43 @@ def purpose(m: Manifest) -> str:
     return "reflective"
 
 
-def plan(m: Manifest, profile: Profile, spoken: float, padding=None) -> list[float]:
+def _guided(m: Manifest, spoken: float, padding, rate: int) -> list[float]:
+    """Allocate integer frames in two bands. Protect actions even at the shortest fit."""
+    edges = padding if padding is not None else [0.0] * len(m.segments)
+    bounds = []
+    for segment, edge in zip(m.segments, edges, strict=True):
+        rest = segment.rest
+        if not rest or not math.isfinite(edge) or edge < 0 or edge > rest.max_s + 0.5 / rate:
+            raise ValueError(f"{segment.id}: clip padding exceeds the rest or is invalid")
+        bounds.append(
+            tuple(
+                max(0, round((v - edge) * rate)) for v in (rest.min_s, rest.preferred_s, rest.max_s)
+            )
+        )
+    floor, preferred, ceiling = zip(*bounds, strict=True)
+    wanted = round(m.target_s * rate) - round(spoken * rate)
+    if not sum(floor) <= wanted <= sum(ceiling):
+        raise ValueError(
+            f"Cannot fit {m.target_s:g} s with these takes and protected rests. "
+            f"Feasible length {spoken + sum(floor) / rate:.3f}–{spoken + sum(ceiling) / rate:.3f} s. "
+            "Edit the practice or target, or choose a different take."
+        )
+    lo, hi = (floor, preferred) if wanted <= sum(preferred) else (preferred, ceiling)
+    extra, capacity = wanted - sum(lo), sum(hi) - sum(lo)
+    if not extra:
+        return [n / rate for n in lo]
+    # Largest remainders keep the target exact without making the last rest absorb errors.
+    shares = [divmod(extra * (b - a), capacity) for a, b in zip(lo, hi, strict=True)]
+    result = [minimum + amount for minimum, (amount, _) in zip(lo, shares, strict=True)]
+    order = sorted(range(len(shares)), key=lambda i: -shares[i][1])
+    for i in order[: wanted - sum(result)]:
+        result[i] += 1
+    return [n / rate for n in result]
+
+
+def plan(m: Manifest, profile: Profile, spoken: float, padding=None, *, rate=48000) -> list[float]:
+    if m.timing == "guided":
+        return _guided(m, spoken, padding, rate)
     p = PRESETS[purpose(m)]
     weights = []
     for i, s in enumerate(m.segments):
@@ -86,6 +123,19 @@ def plan(m: Manifest, profile: Profile, spoken: float, padding=None) -> list[flo
                 gap = p.cue if len(s.text.split()) < 8 else p.practice
             pauses.append(max(0.0, min(gap, p.longest) - (padding[i] if padding else 0.0)))
     return pauses
+
+
+def measured_plan(m, profile, clips, rate):
+    if m.timing == "guided":
+        # resample_poly emits ceil(N * up / down) frames for each clip separately.
+        frames = sum(
+            math.ceil(info.frames * rate / info.samplerate) for info in map(sf.info, clips)
+        )
+        spoken = frames / rate
+    else:
+        spoken = sum(sf.info(f).duration for f in clips)
+    padding = padding_for(clips) if m.timing != "target" else None
+    return spoken, plan(m, profile, spoken, padding, rate=rate)
 
 
 def padding_for(clips):
@@ -169,6 +219,25 @@ def summary(m, report):
     )
     if english and not p.low_wpm <= rate <= p.high_wpm:
         result["cues"].append("Listen for rushed or drawn-out phrases")
+    if m.timing == "guided":
+        result["rests"] = []
+        for i, s in enumerate(m.segments):
+            end = result["passages"][i]["end_s"]
+            until = result["passages"][i + 1]["at_s"] if i + 1 < len(frames) else duration
+            heard = round(until - end, 3)
+            rest = s.rest
+            # Independent 40 ms activity windows at the two edges of a join.
+            result["rests"].append(
+                {
+                    "segment": s.id,
+                    **rest.model_dump(),
+                    "from_s": end,
+                    "until_s": round(until, 3),
+                    "heard_s": heard,
+                    "within_bounds": rest.min_s - 0.08 <= heard <= rest.max_s + 0.08,
+                }
+            )
+        return result
     for join in gaps:
         if join["gap_s"] > p.longest + 0.2:
             result["cues"].append(f"Long pause before segment {join['segment']}")

@@ -13,7 +13,7 @@ import numpy as np
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import pacing
+from . import pacing, release
 from .continuity import estimate_pitch
 from .workspace import digest
 
@@ -62,6 +62,7 @@ class Assessment(Strict):
     scores: dict[str, Annotated[int, Field(ge=1, le=5)]]
     decisions: dict[str, Literal["heard as scripted", "acceptable", "needs correction"]]
     reasons: dict[str, NOTE]
+    listening: release.Listening
 
 
 def validate_review(data, sheet, reviewer):
@@ -80,6 +81,9 @@ def validate_review(data, sheet, reviewer):
     flagged.update(c["id"] for c in sheet["cues"])
     if not flagged <= review.reasons.keys() or not review.reasons.keys() <= expected.keys():
         raise ValueError("Provide a listening reason for each flag and cue")
+    if sheet.get("weights") != release.WEIGHTS:
+        raise ValueError("Listening rubric has changed. Audit the current build")
+    review.listening.check()
     return review.model_dump()
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import audio, consistency, learning, pacing, recordings
+from . import audio, consistency, learning, pacing, recordings, score
 from .engine import Production
 from .scripts import Manifest, Slug, draft
 from .workspace import Store, Workspace, read, save
@@ -42,8 +42,17 @@ def parser():
     new.add_argument("--seconds", type=float)
     new.add_argument("--timing", choices=["target", "natural"])
     new.add_argument("--purpose", choices=sorted(pacing.PRESETS))
+    guided = sub.add_parser(
+        "score", help="Import an authored guided practice and its listener actions"
+    )
+    guided.add_argument("slug")
+    guided.add_argument("--source", type=Path, required=True)
+    guided.add_argument("--voice")
+    guided.add_argument("--bed")
     for action, help_text in {
+        "plan": "Check a script and print performance cues before synthesis or recording",
         "prepare": "Import an existing, authorised continuous mono performance",
+        "inspect": "Check local takes and practice time before mixing, without speech requests",
         "sample": "Audition consecutive recorded passages locally, before rendering",
         "audit": "Align the complete delivery file and prepare a listening worksheet",
         "watch": "Record a voice-specific finding and optionally reject a take",
@@ -58,6 +67,7 @@ def parser():
         "cost": "Inspect reservations and provider usage",
         "listen": "Record a completed human listening assessment",
         "approve": "Sign off the finished recording for publication",
+        "clearance": "Write an unsigned, build-specific clearance form",
         "publish": "Export a reviewed package and update the catalogue",
         "retire": "Remove a published version from the catalogue",
     }.items():
@@ -107,6 +117,10 @@ def parser():
         if action == "listen":
             cmd.add_argument("--assessment", type=Path)
             cmd.add_argument("--notes", required=True)
+        if action == "approve":
+            cmd.add_argument("--clearance", type=Path)
+        if action == "clearance":
+            cmd.add_argument("--out", type=Path, required=True)
         if action == "publish":
             cmd.add_argument("--sandbox", action="store_true")
         if action == "preview":
@@ -132,6 +146,8 @@ def run_item(p: Production, args):
             p.authorize(Decimal(args.max_usd))
         case "render":
             return p.produce(args.redo)
+        case "inspect":
+            return p.inspect()
         case "sample":
             return p.sample(args.first, args.last, dry=args.dry)
         case "cost":
@@ -170,7 +186,12 @@ def run_item(p: Production, args):
         case "listen":
             p.listen(args.by, args.notes, read(args.assessment) if args.assessment else None)
         case "approve":
-            p.approve(args.by)
+            p.approve(args.by, read(args.clearance) if args.clearance else None)
+        case "clearance":
+            document = p.clearance()
+            with args.out.open("x", encoding="utf8") as f:
+                json.dump(document, f, ensure_ascii=False, indent=2)
+            return {"unsigned": str(args.out)}
         case "publish":
             return {"catalogue": p.export(args.sandbox)}
         case "retire":
@@ -209,13 +230,27 @@ def run(args):
                     }
                 )
             return 0
-        if args.action == "new":
-            text = args.script.read_text(encoding="utf8") if args.script else None
-            m = draft(args.slug, args.brief, store.cfg.editorial, text=text, target_s=args.seconds)
-            if args.timing:
-                m.timing = args.timing
-            if args.purpose:
-                m.purpose = args.purpose
+        if args.action in {"new", "score"}:
+            if args.action == "score":
+                m = score.parse(
+                    args.slug,
+                    args.source.read_text(encoding="utf8"),
+                    store.cfg.editorial,
+                    voice=args.voice,
+                    bed=args.bed,
+                )
+                report = score.preflight(m, store.cfg, store.root)
+                if report["issues"]:
+                    raise ValueError(" / ".join(report["issues"]))
+            else:
+                text = args.script.read_text(encoding="utf8") if args.script else None
+                m = draft(
+                    args.slug, args.brief, store.cfg.editorial, text=text, target_s=args.seconds
+                )
+                if args.timing:
+                    m.timing = args.timing
+                if args.purpose:
+                    m.purpose = args.purpose
             path = root / f"{m.id}.json"
             if path.exists():
                 raise ValueError("File exists. Choose a new id")
@@ -224,13 +259,17 @@ def run(args):
             return 0
         if getattr(args, "redo", None) and len(args.ids) != 1:
             raise ValueError("Select a single production for --redo")
+        if (args.action == "clearance" or getattr(args, "clearance", None)) and len(args.ids) != 1:
+            raise ValueError("Select one recording per clearance")
         failed = False
         for slug in args.ids:
             name = TypeAdapter(Slug).validate_python(slug)
             m = Manifest.model_validate_json((root / f"{name}.json").read_bytes())
             if m.id != name:
                 raise ValueError("Manifest id must match filename")
-            if args.action == "prepare":
+            if args.action == "plan":
+                result = score.preflight(m, store.cfg, store.root)
+            elif args.action == "prepare":
                 result = recordings.prepare(
                     store,
                     m,

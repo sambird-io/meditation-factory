@@ -361,10 +361,14 @@ def _measure(*inputs: str, mix: str = "") -> dict[str, float]:
         *inputs, "-filter_complex", mix + "ebur128=peak=true:framelog=verbose", "-f", "null", "-"
     )
     summary = log.rsplit("Summary:", 1)[-1]
-    values = re.search(r"I:\s+([-\d.]+) LUFS.*?Peak:\s+([-\d.]+) dBFS", summary, re.DOTALL)
+    values = re.search(
+        r"I:\s+([-\d.]+) LUFS.*?LRA:\s+([\d.]+) LU.*?Peak:\s+([-\d.]+) dBFS",
+        summary,
+        re.DOTALL,
+    )
     if not values:
         raise ValueError("No measurable signal or unsupported FFmpeg ebur128 output")
-    return {"lufs": float(values[1]), "true_peak_db": float(values[2])}
+    return {"lufs": float(values[1]), "lra_lu": float(values[2]), "true_peak_db": float(values[3])}
 
 
 def render(
@@ -375,9 +379,15 @@ def render(
     out: Path,
     root: Path,
     title: str,
+    *,
+    trims_db: list[float] | None = None,
 ) -> dict:
     if not clips or len(clips) != len(pauses) or any(not math.isfinite(p) or p < 0 for p in pauses):
         raise ValueError("Supply one nonnegative pause per clip")
+    if trims_db is not None and (
+        len(trims_db) != len(clips) or not all(-6 <= t <= 0 for t in trims_db)
+    ):
+        raise ValueError("Supply a trim from -6 to 0 dB per clip")
     cfg = settings
     issues: list[str] = []
     spans, levels, takes = [], [], []
@@ -413,6 +423,13 @@ def render(
                         "reason": "Check softened sibilants for clarity and natural air in this passage",
                     }
                 )
+            for event in source["isolated_sounds"]:
+                acoustic.append(
+                    {
+                        "at_s": stem.tell() / cfg.rate + event["at_s"],
+                        "reason": "Check a detached sound before, after or between phrases",
+                    }
+                )
             for event in source["impulses"]:
                 action = "softened" if event["attenuation_db"] else "possible"
                 acoustic.append(
@@ -436,6 +453,11 @@ def render(
                         "reason": "Check the softened low burst and consonant release",
                     }
                 )
+            # Set the editorial level after matching, independently of source
+            # treatment. Keep the same bed reference and all finished-level gates.
+            if trims_db and (trim := trims_db[i - 1]):
+                x *= _gain(trim)
+                source["trim_db"] = trim
             levels.append(level)
             takes.append(
                 {
@@ -490,6 +512,10 @@ def render(
     for path in (master, mobile):
         info = sf.info(path)
         reading = _measure("-i", str(path))
+        if info.channels == 2:
+            reading.update(acoustics.stereo(path))
+            if abs(reading["left_minus_right_db"]) > 1 or reading["mono_loss_db"] > 1:
+                issues.append(f"Uneven stereo or mono cancellation in {path.name}")
         metrics[path.name] = reading
         if (
             info.channels != 2

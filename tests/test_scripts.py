@@ -131,3 +131,35 @@ def test_only_public_references_for_artwork():
     ]:
         with pytest.raises(ValidationError):
             Manifest.model_validate({**script, "artwork": ref})
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "Close your eyes now.",
+        "If you like, sit down. Keep your eyes shut.",
+        "Shut both your eyes.",
+        "Finish this recording before you reach out for support.",
+        "Wait ten minutes before calling someone.",
+        "Help can wait.",
+    ],
+)
+def test_unsafe_pressures(copy):
+    policy = Editorial()
+    assert review(draft("option", "Practice", policy, text=copy), policy)
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "If you like, close your eyes.",
+        "Close your eyes or leave them open.",
+        "You don't have to close your eyes.",
+        "You may keep your eyes closed if you like.",
+        "You can call for support at any time.",
+        "If the washing can wait, let it wait.",
+    ],
+)
+def test_accepts_meaningful_choice(copy):
+    policy = Editorial()
+    assert not review(draft("option", "Practice", policy, text=copy), policy)

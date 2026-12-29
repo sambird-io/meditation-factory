@@ -2,7 +2,8 @@
 
 import re
 import unicodedata
-from typing import Annotated, Literal, Protocol, Self
+from itertools import groupby
+from typing import Annotated, Literal, Protocol, Self, get_args
 
 from pydantic import (
     BaseModel,
@@ -10,6 +11,7 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -24,6 +26,29 @@ class EditorialModel(BaseModel):
     )
 
 
+Stage = Literal[
+    "arrival", "comfort", "practice", "deepening", "reflection", "integration", "return"
+]
+RestKind = Literal["conversation", "reflection", "breath", "body", "silence", "transition"]
+
+
+class Rest(EditorialModel):
+    """An opportunity to act, measured between heard words, including quiet clip edges."""
+
+    stage: Stage
+    kind: RestKind
+    action: Line
+    min_s: float = Field(ge=0)
+    preferred_s: float = Field(gt=0)
+    max_s: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def bounds(self) -> Self:
+        if not self.min_s <= self.preferred_s <= self.max_s:
+            raise ValueError("Use min_s <= preferred_s <= max_s for a rest")
+        return self
+
+
 class Segment(EditorialModel):
     id: Slug
     text: Line
@@ -31,11 +56,25 @@ class Segment(EditorialModel):
     pause_s: float | None = Field(default=None, ge=0)
     pause_weight: float | None = Field(default=None, gt=0, le=120)
     pause_for: Literal["link", "cue", "practice", "listen", "finish"] | None = None
+    rest: Rest | None = None
+    trim_db: float = Field(default=0, ge=-6, le=0)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # A unity mix retains an existing script fingerprint. This is a mix
+        # decision, never part of the prompt, identity or speech cache.
+        fields = handler(self)
+        if not self.trim_db:
+            fields.pop("trim_db", None)
+        return fields
 
     @model_validator(mode="after")
     def pause_mode(self) -> Self:
-        if sum(v is not None for v in (self.pause_weight, self.pause_s, self.pause_for)) > 1:
-            raise ValueError("Choose one of pause_s, pause_weight or pause_for")
+        if (
+            sum(v is not None for v in (self.pause_weight, self.pause_s, self.pause_for, self.rest))
+            > 1
+        ):
+            raise ValueError("Choose one of pause_s, pause_weight, pause_for or rest")
         return self
 
 
@@ -47,7 +86,7 @@ class Manifest(EditorialModel):
     audience: Line
     objective: Line
     target_s: float = Field(gt=0)
-    timing: Literal["target", "natural"] = "target"
+    timing: Literal["target", "natural", "guided"] = "target"
     purpose: Literal["morning", "grounding", "reflective", "breathing", "sleep"] | None = None
     category: Line
     language: Language
@@ -76,6 +115,14 @@ class Manifest(EditorialModel):
 
     @model_validator(mode="after")
     def distinct_ids(self) -> Self:
+        if self.timing == "guided":
+            if any(s.rest is None for s in self.segments):
+                raise ValueError("Guided timing requires a rest after every passage")
+            stages = tuple(k for k, _ in groupby(s.rest.stage for s in self.segments))
+            if stages != get_args(Stage):
+                raise ValueError("Guide the seven stages in order: " + ", ".join(get_args(Stage)))
+        elif any(s.rest for s in self.segments):
+            raise ValueError("Use guided timing with rest")
         if self.timing != "natural" and any(s.pause_for for s in self.segments):
             raise ValueError("Use natural timing with pause_for")
         if len({s.id for s in self.segments}) != len(self.segments):
@@ -134,6 +181,11 @@ _RISKS = {
         r"breath retention|force (?:a |your |the )?breath|breathe (?:as )?(?:rapidly|fast)|"
         r"(?:inhale|breathe in) (?:deeply )?and hold|hold (?:it |the air )?for \w+ (?:seconds?|counts?))\b"
     ),
+    "delaying support": (
+        r"\b(?:wait|finish|complete|stay|keep (?:going|listening))\b.{0,48}"
+        r"\bbefore\b.{0,36}\b(?:call\w*|contact\w*|reach\w* out|help|support|care|treatment)\b"
+        r"|\b(?:help|support|treatment|the doctor|your medication|the ambulance) can wait\b"
+    ),
     "coercive instruction": r"\b(?:you must|ignore (?:your |the )?(?:pain|discomfort)|do not stop)\b",
 }
 
@@ -148,6 +200,20 @@ def review(manifest: Manifest, policy: Editorial) -> list[str]:
     if policy.audiences and manifest.audience not in policy.audiences:
         findings.append("audience outside workspace policy")
 
+    if manifest.language.lower().split("-")[0] == "en":
+        # Check each sentence, so an earlier unrelated choice cannot excuse
+        # a later order. Borderline wording always needs a human reading.
+        for phrase in re.split(r"[.!?]+", " ".join(s.text for s in manifest.segments)):
+            text = _normalise(phrase)
+            if re.search(
+                r"\b(?:(?:close|shut) (?:both )?(?:your|the) eyes|keep your eyes (?:closed|shut))\b",
+                text,
+            ) and not re.search(
+                r"\b(?:if you (?:like|wish|want|prefer|d like)|if (?:it |that )?(?:feels|s) (?:comfortable|right)|you (?:can|may|might|could)|or (?:keep|leave) (?:them|your eyes) open|don t (?:have|need) to|no need to)\b",
+                text,
+            ):
+                findings.append("Offer a genuine choice about closing the eyes")
+                break
     seen = set()
     sentences = set()
     for segment in manifest.segments:
