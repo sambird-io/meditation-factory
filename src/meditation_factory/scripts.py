@@ -6,6 +6,7 @@ from itertools import groupby
 from typing import Annotated, Literal, Protocol, Self, get_args
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -15,9 +16,18 @@ from pydantic import (
     model_validator,
 )
 
+
+def visible(value: str) -> str:
+    if not any(
+        c.isprintable() and not c.isspace() and unicodedata.category(c)[0] != "M" for c in value
+    ):
+        raise ValueError("Supply visible text")
+    return value
+
+
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 Language = Annotated[str, StringConstraints(pattern=r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")]
-Line = Annotated[str, StringConstraints(min_length=1)]
+Line = Annotated[str, StringConstraints(min_length=1), AfterValidator(visible)]
 
 
 class EditorialModel(BaseModel):
@@ -189,6 +199,7 @@ class ContentCheck(Protocol):
 
 
 def _normalise(text: str) -> str:
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
 
 
@@ -257,6 +268,7 @@ def review(manifest: Manifest, policy: Editorial) -> list[str]:
             findings.append(f"{segment.id}: move performance markup out of spoken text")
 
     spoken = _normalise(" ".join(s.text for s in manifest.segments))
+    credits = manifest.credits
     metadata = _normalise(
         " ".join(
             [
@@ -267,6 +279,12 @@ def review(manifest: Manifest, policy: Editorial) -> list[str]:
                 manifest.audience,
                 *manifest.tags,
                 *manifest.safety,
+                manifest.artwork or "",
+                *(
+                    (credits.narrator or "", credits.license, *credits.attribution)
+                    if credits
+                    else ()
+                ),
             ]
         )
     )

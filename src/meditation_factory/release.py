@@ -13,6 +13,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from .scripts import visible
 from .workspace import digest
 
 WEIGHTS = {
@@ -26,12 +27,6 @@ WEIGHTS = {
 }
 MINIMUM = Decimal(9)
 TARGET = Decimal("9.5")
-
-
-def visible(value: str) -> str:
-    if not any(c.isprintable() and not c.isspace() for c in value):
-        raise ValueError("Supply visible text")
-    return value
 
 
 Note = Annotated[str, Field(min_length=1), AfterValidator(visible)]

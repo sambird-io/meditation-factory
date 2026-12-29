@@ -271,3 +271,58 @@ def test_missing_prior_index_never_silently_drops_listings(job, tmp_path):
     with pytest.raises(ValueError, match="Missing catalogue"):
         q.export()
     assert not index.exists()
+
+
+@pytest.mark.parametrize("field", ["narrator", "license", "attribution"])
+def test_public_credits_follow_editorial_exclusions(job, field):
+    from meditation_factory import scripts
+
+    p = job()
+    policy = p.store.cfg.editorial.model_copy(update={"forbidden": ["Private fixture"]})
+    phrase = "Priva\u200bte fixture"
+    credit = scripts.Credits(**{field: [phrase] if field == "attribution" else phrase})
+    m = p.m.model_copy(update={"credits": credit})
+    assert "forbidden phrase: Private fixture" in scripts.review(m, policy)
+
+
+@pytest.mark.parametrize("field", ["title", "audience", "description", "objective", "category"])
+def test_required_metadata_needs_visible_content(job, field):
+    from meditation_factory import scripts
+
+    data = job().m.model_dump()
+    data[field] = "\u200b"
+    with pytest.raises(ValueError, match="visible"):
+        scripts.Manifest.model_validate(data)
+
+
+def test_invisible_rights_are_not_a_licence(monkeypatch):
+    from meditation_factory import audio, voices
+
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "testonly")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "testonly")
+    with pytest.raises(ValueError, match="visible|rights"):
+        voices.ElevenLabs(voices.Profile(provider="elevenlabs", rights="\u200b")).preflight()
+    with pytest.raises(ValueError, match="visible|license"):
+        audio.Layer(kind="file", path="sound.wav", license="\u200b")
+
+
+def test_withdraw_after_interrupted_first_publication_without_a_voice(job, monkeypatch):
+    from meditation_factory.engine import retire_version
+
+    p = approved(job)
+    f = p.store.public / "catalogue.json"
+    original = Path.replace
+
+    def interrupt(source, dest):
+        if dest == f and f.exists():
+            raise OSError("index update interrupted")
+        return original(source, dest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            p.export()
+    assert read(p.file)["stage"] == "published"
+    assert not read(f)["items"]
+    assert retire_version(p.store, "sit", 1) == "retired"
+    assert read(p.file)["stage"] == "retired"

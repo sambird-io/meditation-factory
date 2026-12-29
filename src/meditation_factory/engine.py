@@ -180,6 +180,7 @@ class Production:
         people = self.store.cfg.reviewers
         if not by.strip() or (people and by not in people):
             raise ValueError("Supply a permitted reviewer name")
+        scripts.visible(by)
 
     def review(self, by: str):
         self.require("draft")
@@ -1072,13 +1073,17 @@ def retire_version(store: Store, slug: str, version: int):
             raise ValueError("Invalid publication receipt")
         path = base / revision / "state.json"
     else:
-        # Resume after the atomic index update but before the last journal write.
+        # Recover a cancelled publication just before its final index write,
+        # or a withdrawal after removing the entry and before finishing the journal.
         pending = []
         for candidate in base.glob("*/state.json"):
             if candidate.resolve() != candidate:
                 continue
             journal = read(candidate)
-            if journal.get("stage") == "retiring" and journal.get("sandbox") is False:
+            if (
+                journal.get("stage") in {"retiring", "published"}
+                and journal.get("sandbox") is False
+            ):
                 pending.append(candidate)
         if len(pending) != 1:
             raise ValueError("No matching live version or pending withdrawal")

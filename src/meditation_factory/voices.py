@@ -16,6 +16,8 @@ import numpy as np
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from .scripts import visible
+
 Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=8)]
 Unit = Annotated[float, Field(ge=0, le=1)]
 
@@ -63,6 +65,8 @@ class Profile(BaseModel):
 
     @model_validator(mode="after")
     def origin(self):
+        if self.rights:
+            visible(self.rights)
         if self.human_performance and (self.provider != "recorded" or not self.rights.strip()):
             raise ValueError("A human performance requires a recorded profile and rights record")
         return self
@@ -164,6 +168,7 @@ class ElevenLabs:
         key = os.environ.get("ELEVENLABS_API_KEY", "")
         if not re.fullmatch(r"[!-~]+", key) or not self.profile.rights.strip():
             raise ValueError("Set ELEVENLABS_API_KEY and document voice rights before generation")
+        visible(self.profile.rights)
         self.identity()
 
     @staticmethod

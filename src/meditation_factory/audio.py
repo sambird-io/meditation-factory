@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from scipy import ndimage, signal
 
 from . import acoustics, consistency, continuity, hiss, proximity, scenes
+from .scripts import visible
 
 
 def tame_bursts(x, rate, band, threshold):
@@ -82,6 +83,7 @@ class Layer(BaseModel):
         if self.kind in ("file", "stem"):
             if not self.path or not (self.license or "").strip():
                 raise ValueError("File layers need a workspace path and license record")
+            visible(self.license)
             if Path(self.path).is_absolute() or ".." in Path(self.path).parts:
                 raise ValueError("Use a path inside the workspace")
         elif self.path or self.license or self.placements or self.highpass_hz:
