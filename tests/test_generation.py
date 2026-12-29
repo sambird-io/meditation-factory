@@ -1,0 +1,329 @@
+"""Offline provider, accounting, preflight and recovery regressions."""
+
+import json
+from decimal import Decimal
+
+import pytest
+import test_pipeline
+from test_pipeline import Metered, authorize
+
+from meditation_factory import audio, voices
+from meditation_factory.cli import main
+from meditation_factory.engine import Production
+from meditation_factory.scripts import draft
+from meditation_factory.workspace import Store, read, save
+
+job = test_pipeline.job
+
+
+def test_provider_cannot_rewrite_local_reservations(job, monkeypatch):
+    def speak(self, line, path):
+        voices.Mock.speak(self, line, path)
+        return {
+            "reserved_usd": "0",
+            "job": "remote-job",
+            "time": "2000-01-01",
+            "reported_usd": "0.06",
+            "request-id": "remote-request",
+        }
+
+    monkeypatch.setattr(Metered, "speak", speak)
+    p = authorize(job(amount="0.20"), "0.20")
+    p.produce()
+    totals = p.costs()
+    assert totals["attempts"] == 2
+    assert totals["job_reserved_usd"] == "0.20"
+    assert totals["reported_usd"] == "0.12" and totals["pending_requests"] == 0
+    assert all(
+        r["job"] == p.job and r["provider_usage"]["request-id"] == "remote-request"
+        for r in totals["usage"]
+    )
+    with pytest.raises(ValueError, match="Job spending"):
+        p.produce(["s01"])
+
+
+@pytest.mark.parametrize("amount", ["0", "-1", "NaN", "Infinity"])
+def test_paid_adapter_needs_positive_estimate(job, monkeypatch, amount):
+    monkeypatch.setattr(Metered, "estimate", lambda self, line: Decimal(amount))
+    p = job()
+    with pytest.raises(ValueError, match="estimate"):
+        authorize(p)
+    assert not Metered.calls and p.costs()["attempts"] == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("reserved_usd", "-0.10"),
+        ("reserved_usd", "0"),
+        ("reserved_usd", "NaN"),
+        ("reserved_usd", True),
+        ("time", "2021"),
+        ("time", "2999-06-02T00:00:00+00:00"),
+        ("status", "skipped"),
+        ("job", ""),
+        ("characters", False),
+        ("key", "oops"),
+    ],
+)
+def test_damaged_ledger_stops_retake(job, field, value):
+    p = authorize(job())
+    p.produce()
+    path = next(p.store.ledger.glob("*.json"))
+    save(path, {**read(path), field: value})
+    with pytest.raises(ValueError, match="ledger"):
+        p.produce(["s01"])
+    assert len(Metered.calls) == 2
+
+
+def test_cached_pair_is_bound_to_request(job):
+    p = authorize(job())
+    p.produce()
+    a, b = [key for _, _, key in p.take_keys()]
+    for ext in (".wav", ".json"):
+        left, right = p.cache / (a + ext), p.cache / (b + ext)
+        one, two = left.read_bytes(), right.read_bytes()
+        left.write_bytes(two)
+        right.write_bytes(one)
+    with pytest.raises(ValueError, match="Invalid cached take"):
+        p.produce()
+    assert len(Metered.calls) == 2
+
+
+def test_failed_regeneration_preserves_selection_and_current_build(job):
+    p = authorize(job(), "0.20")
+    p.produce()
+    current = read(p.file)
+    with pytest.raises(ValueError, match="Job spending"):
+        p.produce(["s02"])
+    assert p.state == current == read(p.file)
+    assert p.estimate()["uncached"] == 0 and p.qa()["technical_passed"]
+
+
+def test_ledger_readable_without_provider_settings(job, tmp_path, capsys, monkeypatch):
+    p = authorize(job())
+    p.produce()
+    save(tmp_path / "sit.json", p.m.model_dump(mode="json"))
+    save(tmp_path / "workspace.json", {"voices": {"default": {"provider": "elevenlabs"}}})
+    monkeypatch.delenv("ELEVENLABS_VOICE_ID", raising=False)
+    assert main(["-w", str(tmp_path), "cost", "sit"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["attempts"] == 2 and data["job_reserved_usd"] == "0.20"
+    assert data["reported_usd"] is None
+
+
+def test_codecs_checked_before_first_metered_request(job, monkeypatch, tmp_path):
+    p = authorize(job())
+    p.renderer = audio.render
+    monkeypatch.setenv("FFMPEG", str(tmp_path / "missing-ffmpeg"))
+    with pytest.raises(ValueError, match="FFmpeg"):
+        p.produce()
+    assert not Metered.calls and p.costs()["attempts"] == 0
+
+
+@pytest.mark.parametrize("key", [" test", "invalid\nkey", "invalid\tkey", "é"])
+def test_invalid_key_is_rejected_before_reservation(tmp_path, monkeypatch, key):
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "fixture")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", key)
+    monkeypatch.setattr(voices, "HTTPSConnection", lambda *a, **kw: pytest.fail("network"))
+    save(
+        tmp_path / "workspace.json",
+        {
+            "voices": {"default": {"provider": "elevenlabs", "rights": "test"}},
+            "budget": {"month_usd": "1", "job_usd": "1"},
+        },
+    )
+    store = Store(tmp_path)
+    p = authorize(Production(store, draft("sit", "Example", store.cfg.editorial, text="Sit here.")))
+    with pytest.raises(ValueError, match="API_KEY") as err:
+        p.produce()
+    assert key not in str(err.value) and not p.costs()["attempts"]
+
+
+@pytest.mark.parametrize(
+    ("headers", "data"),
+    [
+        ({"content-length": "6000"}, b"\x01\x00" * 1600),
+        ({"content-type": "text/html"}, b"ok" * 1500),
+        ({"content-type": "audio/mpeg"}, b"ID3!" * 1500),
+        ({"content-type": "audio/pcm"}, b"RIFF\x00\x00\x00\x00WAVE" + b"X" * 3000),
+        ({"content-type": "application/json"}, b"{}" * 1500),
+        ({"content-type": "audio/pcm"}, b"x" * 3001),
+        ({"content-type": "audio/pcm"}, b""),
+        ({"content-length": "invalid"}, b"xx" * 1500),
+    ],
+)
+def test_pcm_contract_rejects_corrupt_responses(tmp_path, monkeypatch, headers, data):
+    class Connection:
+        status = 200
+
+        def __init__(self, *a, **kw):
+            self.headers = headers
+
+        def request(self, *a, **kw):
+            pass
+
+        def getresponse(self):
+            return self
+
+        def read(self, n):
+            return data
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(voices, "HTTPSConnection", Connection)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "fixture")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "fixture")
+    v = voices.ElevenLabs(voices.Profile(provider="elevenlabs", rights="test only"))
+    wav = tmp_path / "test.wav"
+    with pytest.raises(ValueError, match="PCM"):
+        v.speak(voices.Line("One word.", "en-GB", "private"), wav)
+    assert not wav.exists()
+
+
+def test_prepare_missing_voice_is_a_cli_error(tmp_path, capsys):
+    save(tmp_path / "workspace.json", {})
+    m = draft("sit", "Example", Store(tmp_path).cfg.editorial, text="Sit here.")
+    save(tmp_path / "sit.json", {**m.model_dump(), "narration": "unconfigured"})
+    assert main(["-w", str(tmp_path), "prepare", "sit", "--source", str(tmp_path / "no.wav")]) == 2
+    assert "voice" in json.loads(capsys.readouterr().err)["error"].lower()
+
+
+def test_actual_overrun_blocks_next_request_without_rewriting_reservation(job, monkeypatch):
+    original = Metered.speak
+
+    def returned(self, line, path):
+        return {**original(self, line, path), "reported_usd": "0.11"}
+
+    monkeypatch.setattr(Metered, "speak", returned)
+    p = authorize(job(), "0.20")
+    with pytest.raises(ValueError, match="Job spending"):
+        p.produce()
+    assert len(Metered.calls) == 1
+    assert p.costs()["job_reserved_usd"] == "0.10"
+    assert p.costs()["job_exposure_usd"] == "0.11"
+
+
+def test_missing_cache_receipt_can_be_explicitly_requoted(job):
+    p = authorize(job(), "0.20")
+    p.produce()
+    name, line, key = next(p.take_keys())
+    (p.cache / f"{key}.json").unlink()
+    with pytest.raises(ValueError, match="Invalid cached take"):
+        p.authorize(Decimal(".30"))
+    assert p.estimate([name])["uncached_characters"] == len(line.text)
+    p.authorize(Decimal(".30"), [name])
+    assert p.produce([name])["passed"]
+    assert len(Metered.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("fault", "exception"), [(TimeoutError, voices.TransientError), (ValueError, ValueError)]
+)
+def test_transport_errors_do_not_contain_private_request(monkeypatch, tmp_path, fault, exception):
+    class Broken:
+        def __init__(self, *a, **kw):
+            pass
+
+        def request(self, method, url, body, headers):
+            raise fault(headers["xi-api-key"] + " " + url + " " + body.decode("utf8"))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(voices, "HTTPSConnection", Broken)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sensitive-test-value")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "sensitive-voice")
+    voice = voices.ElevenLabs(voices.Profile(provider="elevenlabs", rights="test"))
+    with pytest.raises(exception) as info:
+        voice.speak(voices.Line("sensitive passage", "en-GB", "direction"), tmp_path / "bad.wav")
+    assert "sensitive" not in str(info.value)
+
+
+def test_malformed_audio_stays_pending_and_out_of_cache(job, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    def broken(self, line, path):
+        sf.write(path, np.zeros(24000), 24000, format="WAV")
+        return {"reported_usd": None}
+
+    monkeypatch.setattr(Metered, "speak", broken)
+    p = authorize(job())
+    with pytest.raises(ValueError, match="Silent"):
+        p.produce()
+    assert not list(p.cache.iterdir())
+    assert p.costs()["pending_requests"] == 1 and p.costs()["reported_usd"] is None
+
+
+def test_absent_paid_pair_needs_explicit_retake_even_after_mix_edit(job):
+    p = authorize(job())
+    p.produce()
+    name, _, key = next(p.take_keys())
+    for ext in (".wav", ".json"):
+        (p.cache / f"{key}{ext}").unlink()
+    with pytest.raises(ValueError, match="Missing paid take"):
+        job(ambience="rain").estimate()
+    with pytest.raises(ValueError, match="Missing paid take"):
+        p.produce()
+    assert len(Metered.calls) == 2
+    assert p.produce([name])["passed"]
+    assert len(Metered.calls) == 3
+
+
+def test_reported_charge_survives_a_bad_waveform(job, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    def broken(self, line, path):
+        sf.write(path, np.zeros(24000), 24000, format="WAV")
+        return {"reported_usd": Decimal("0.30")}
+
+    monkeypatch.setattr(Metered, "speak", broken)
+    p = authorize(job(), "0.30")
+    with pytest.raises(ValueError, match="Silent"):
+        p.produce()
+    assert p.costs()["job_exposure_usd"] == "0.30"
+    with pytest.raises(ValueError, match="Job spending"):
+        p.produce(["s01"])
+    assert p.costs()["attempts"] == 1
+
+
+def test_invalid_usage_never_installs_audio(job, monkeypatch):
+    def bad_report(self, line, path):
+        voices.Mock.speak(self, line, path)
+        return {"reported_usd": "NaN"}
+
+    monkeypatch.setattr(Metered, "speak", bad_report)
+    p = authorize(job())
+    with pytest.raises(ValueError, match="USD"):
+        p.produce()
+    assert p.costs()["pending_requests"] == 1 and not list(p.cache.iterdir())
+
+
+def test_only_transmitted_edits_invalidate_elevenlabs_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "fixture")
+    save(
+        tmp_path / "workspace.json",
+        {"voices": {"default": {"provider": "elevenlabs", "rights": "test"}}},
+    )
+    store = Store(tmp_path)
+    m = draft("sit", "Example", store.cfg.editorial, text="Stay here.\n\nNotice something near.")
+
+    def keys():
+        return [key for _, _, key in Production(store, m).take_keys()]
+
+    first = keys()
+    profile = store.cfg.voices["default"]
+    profile.wpm = 95
+    profile.warmth = "Lightly"
+    profile.intonation = "Even"
+    profile.breath = "Ordinary"
+    m.segments[0].direction = "Softer"
+    assert keys() == first
+    m.segments[0].text = "Stay with this."
+    changed = keys()
+    assert changed[0] != first[0] and changed[1] == first[1]
+    profile.speed = 0.98
+    assert all(a != b for a, b in zip(keys(), changed, strict=True))

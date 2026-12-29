@@ -161,13 +161,40 @@ class ElevenLabs:
         return self.profile.usd_per_k * size / 1000
 
     def preflight(self) -> None:
-        if not os.environ.get("ELEVENLABS_API_KEY") or not self.profile.rights.strip():
+        key = os.environ.get("ELEVENLABS_API_KEY", "")
+        if not re.fullmatch(r"[!-~]+", key) or not self.profile.rights.strip():
             raise ValueError("Set ELEVENLABS_API_KEY and document voice rights before generation")
         self.identity()
 
-    def speak(self, line: Line, path: Path) -> dict:
-        self.preflight()
-        key = os.environ["ELEVENLABS_API_KEY"]
+    @staticmethod
+    def _pcm(response):
+        # Reading a fixed maximum does not make http.client detect an early EOF.
+        limit = 64_000_000
+        headers = {key.lower(): value for key, value in response.headers.items()}
+        size = headers.get("content-length")
+        kind = headers.get("content-type", "").partition(";")[0].strip().lower()
+        if kind not in {
+            "",
+            "audio/pcm",
+            "audio/x-pcm",
+            "audio/raw",
+            "application/octet-stream",
+        } or (size is not None and (not re.fullmatch("[0-9]{1,9}", size) or int(size) > limit)):
+            raise ValueError("Expected raw PCM from the speech provider")
+        raw = response.read(limit + 1)
+        if (
+            not raw
+            or len(raw) % 2
+            or len(raw) > limit
+            or (size is not None and len(raw) != int(size))
+            or raw.startswith((b"ID3", b"OggS", b"fLaC"))
+            or (raw.startswith(b"RIFF") and raw[8:12] == b"WAVE")
+        ):
+            raise ValueError("Invalid or truncated PCM response")
+        return raw, {k: headers.get(k) for k in ("character-cost", "request-id")}
+
+    def cache_input(self, line: Line) -> dict:
+        """Use the actual request body. Private direction and predicted WPM stay local."""
         p = self.profile
         body = {
             "model_id": p.model,
@@ -185,32 +212,35 @@ class ElevenLabs:
             body["previous_text"] = line.previous_text
         if line.next_text:
             body["next_text"] = line.next_text
+        return body
+
+    def speak(self, line: Line, path: Path) -> dict:
+        self.preflight()
+        key = os.environ["ELEVENLABS_API_KEY"]
+        body = self.cache_input(line)
         conn = HTTPSConnection("api.elevenlabs.io", timeout=90)
         try:
-            conn.request(
-                "POST",
-                f"/v1/text-to-speech/{self.voice}?output_format=pcm_24000",
-                json.dumps(body).encode(),
-                {"xi-api-key": key, "Content-Type": "application/json"},
-            )
-            response = conn.getresponse()
+            try:
+                conn.request(
+                    "POST",
+                    f"/v1/text-to-speech/{self.voice}?output_format=pcm_24000",
+                    json.dumps(body).encode(),
+                    {"xi-api-key": key, "Content-Type": "application/json"},
+                )
+                response = conn.getresponse()
+            except ValueError:
+                raise ValueError(
+                    "Invalid speech provider request. Check private settings"
+                ) from None
             if response.status == 429 or response.status >= 500:
                 raise TransientError(f"Speech provider HTTP {response.status}")
             if response.status != 200:
                 raise ValueError(
                     f"Speech provider HTTP {response.status}. Check plan, model and credentials"
                 )
-            raw = response.read(64_000_001)
-            if (
-                not raw
-                or len(raw) % 2
-                or len(raw) > 64_000_000
-                or "json" in response.headers.get("content-type", "")
-            ):
-                raise ValueError("Invalid PCM response")
-            usage = {k: response.headers.get(k) for k in ("character-cost", "request-id")}
-        except (OSError, HTTPException) as exc:
-            raise TransientError("Speech transport interrupted") from exc
+            raw, usage = self._pcm(response)
+        except (OSError, HTTPException):
+            raise TransientError("Speech transport interrupted") from None
         finally:
             conn.close()
         sf.write(path, np.frombuffer(raw, dtype="<i2"), 24000, format="WAV")

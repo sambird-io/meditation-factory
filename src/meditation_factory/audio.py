@@ -369,6 +369,28 @@ def _run(*args: str) -> str:
     return proc.stderr
 
 
+def preflight() -> None:
+    """Exercise the local encoder and critical filters before any paid synthesis."""
+    try:
+        _run(
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=0.5",
+            "-af",
+            "alimiter=level=false:latency=true,ebur128=peak=true:framelog=verbose",
+            "-c:a",
+            "libmp3lame",
+            "-f",
+            "null",
+            "-",
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise ValueError(
+            "Check FFmpeg with libmp3lame, alimiter and ebur128 before generation"
+        ) from None
+
+
 def _measure(*inputs: str, mix: str = "") -> dict[str, float]:
     log = _run(
         *inputs, "-filter_complex", mix + "ebur128=peak=true:framelog=verbose", "-f", "null", "-"

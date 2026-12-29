@@ -83,7 +83,7 @@ def parser():
                 required=True,
                 help="Cumulative limit for EACH id/version including retries",
             )
-        if action in {"render", "estimate"}:
+        if action in {"render", "estimate", "authorize"}:
             cmd.add_argument("--redo", action="append", metavar="SEGMENT")
         if action == "prepare":
             cmd.add_argument("--lead-in", type=float, default=0)
@@ -143,15 +143,13 @@ def run_item(p: Production, args):
         case "review":
             p.review(args.by)
         case "authorize":
-            p.authorize(Decimal(args.max_usd))
+            p.authorize(Decimal(args.max_usd), args.redo)
         case "render":
             return p.produce(args.redo)
         case "inspect":
             return p.inspect()
         case "sample":
             return p.sample(args.first, args.last, dry=args.dry)
-        case "cost":
-            return p.costs()
         case "preview":
             if args.segment:
                 for name, _, key in p.take_keys():
@@ -269,6 +267,9 @@ def run(args):
                 raise ValueError("Manifest id must match filename")
             if args.action == "plan":
                 result = score.preflight(m, store.cfg, store.root)
+            elif args.action == "cost":
+                # Reconciliation must work even after a voice, key or source is lost.
+                result = store.costs(f"{name}/v{m.version}", m.target_s)
             elif args.action == "prepare":
                 result = recordings.prepare(
                     store,

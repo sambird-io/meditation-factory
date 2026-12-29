@@ -87,6 +87,8 @@ def split_take(source: Path, windows: list, folder: Path, *, holds=None) -> list
 
 def prepare(store, m, source, windows, selected=None, *, lead_in_s=0.0, holds=None):
     """Persist versioned, private, single-take PCM inputs or replace a single passage."""
+    if m.narration not in store.cfg.voices:
+        raise ValueError("Choose a configured voice before preparing recordings")
     if store.cfg.voices[m.narration].provider != "recorded":
         raise ValueError("Choose a recorded narration profile")
     names = [s.id for s in m.segments]

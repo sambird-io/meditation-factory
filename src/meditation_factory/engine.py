@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 from uuid import uuid4
 
+import numpy as np
 import soundfile as sf
 
 from . import audio, continuity, learning, pacing, quality, release, score, scripts
@@ -143,11 +144,11 @@ class Production:
         save(self.dir / "inputs.json", self.snapshot)
         self.transition("script reviewed", by, editor=by)
 
-    def authorize(self, cap: Decimal):
+    def authorize(self, cap: Decimal, redo: list[str] | None = None):
         self.require("script reviewed", "approved for generation", "generated", "quality checked")
         if not cap.is_finite() or (self.voice.paid and cap <= 0):
             raise ValueError("Explicit positive spending cap required")
-        self.store.check(self.job, cap, Decimal(self.estimate()["estimated_usd"]))
+        self.store.check(self.job, cap, Decimal(self.estimate(redo)["estimated_usd"]))
         self.transition("approved for generation", cap=str(cap))
 
     def take_keys(self):
@@ -169,7 +170,17 @@ class Production:
             del settings["dictionaries"]
         # Alias edits invalidate only affected prompts and transmitted context.
         settings["pronunciation"] = {}
+        cache_input = getattr(self.voice, "cache_input", None)
         for s, line in zip(self.m.segments, self.lines, strict=True):
+            if cache_input is not None:
+                material = [
+                    self.profile.provider,
+                    self.snapshot["voice"],
+                    cache_input(line),
+                    self.state["takes"].get(s.id),
+                ]
+                yield s.id, line, digest(material)
+                continue
             # Preserve existing take keys when no neighbouring text is sent.
             fields = {
                 k: v for k, v in vars(line).items() if v or k not in {"previous_text", "next_text"}
@@ -182,15 +193,25 @@ class Production:
     def cached(self, key: str) -> bool:
         path = self.cache / f"{key}.wav"
         meta = path.with_suffix(".json")
-        if path.is_symlink() or meta.is_symlink():
+        if self.cache.is_symlink() or path.is_symlink() or meta.is_symlink():
             raise ValueError(f"Invalid cached take {key}. Restore local files")
         if not path.exists() and not meta.exists():
+            if self.voice.paid and self.store.returned(key):
+                raise ValueError(
+                    f"Missing paid take {key}. Restore the cached pair or explicitly redo the segment"
+                )
             return False
         # A partial write or modified file isn't a licence to spend again.
         # Keep the evidence for recovery. An explicit --redo uses a fresh key.
         try:
             receipt = read(meta)
-            valid = isinstance(receipt, dict) and receipt.get("sha256") == checksum(path)
+            valid = (
+                isinstance(receipt, dict)
+                and receipt.get("key") == key
+                and isinstance(receipt.get("usage"), dict)
+                and path.is_file()
+                and receipt.get("sha256") == checksum(path)
+            )
         except (OSError, ValueError):
             valid = False
         if not valid:
@@ -198,6 +219,19 @@ class Production:
                 f"Invalid cached take {key}. Restore the WAV and receipt or redo the segment"
             )
         return True
+
+    def _price(self, line: Line) -> Decimal:
+        amount = self.voice.estimate(line)
+        if (
+            not isinstance(amount, Decimal)
+            or not amount.is_finite()
+            or amount < 0
+            or (amount > 0) != self.voice.paid
+        ):
+            raise ValueError(
+                "Invalid provider estimate. Paid requests require a positive USD amount"
+            )
+        return amount
 
     def estimate(self, redo=None) -> dict:
         if redo and (
@@ -207,11 +241,15 @@ class Production:
                 "Select valid segments for synthesis or prepare a replacement recording"
             )
         missing = {}
+        characters = 0
         for name, line, key in self.take_keys():
             if redo and name in redo:
-                missing[name] = self.voice.estimate(line)
+                missing["redo/" + name] = self._price(line)
             elif key not in missing and not self.cached(key):
-                missing[key] = self.voice.estimate(line)
+                missing[key] = self._price(line)
+            else:
+                continue
+            characters += len(line.text) + len(line.previous_text) + len(line.next_text)
         total = sum(missing.values(), Decimal(0))
         return {
             "id": self.m.id,
@@ -225,6 +263,7 @@ class Production:
             "timing": self.m.timing,
             "pauses_s": self.pauses,
             "uncached": len(missing),
+            "uncached_characters": characters,
             "estimated_usd": str(total),
             "with_retries_usd": str(total * (1 + self.store.cfg.budget.retries)),
             "usd_per_minute": str(
@@ -242,25 +281,42 @@ class Production:
 
     def _generate(self, line: Line, key: str, path: Path):
         for attempt in range(self.store.cfg.budget.retries + 1):
-            tmp = path.with_suffix(".part")
+            tmp = path.with_suffix(f".{uuid4().hex}.part")
             row = None
             if self.voice.paid:
                 row = self.store.reserve(
                     self.job,
                     Decimal(self.state["cap"]),
-                    self.voice.estimate(line),
+                    self._price(line),
                     key,
                     len(line.text) + len(line.previous_text) + len(line.next_text),
                 )
             try:
-                usage = self.voice.speak(line, tmp)
-                info = sf.info(tmp)
-                if info.format != "WAV" or info.channels != 1 or info.frames < 1:
-                    raise ValueError("Provider must return a non-empty mono WAV")
+                usage = self.store.received(row, self.voice.speak(line, tmp))
+                with sf.SoundFile(tmp) as take:
+                    if (
+                        take.format != "WAV"
+                        or take.channels != 1
+                        or take.samplerate < 16000
+                        or take.frames < take.samplerate * 0.04
+                    ):
+                        raise ValueError(
+                            "Provider must return a mono WAV of at least 40 ms at 16 kHz or above"
+                        )
+                    peak = 0.0
+                    for samples in take.blocks(blocksize=65536, dtype="float32"):
+                        if not np.isfinite(samples).all():
+                            raise ValueError("Invalid provider samples")
+                        peak = max(peak, float(abs(samples).max()))
+                    if peak < 0.001 or peak >= 0.9999:
+                        raise ValueError("Silent or clipped provider audio")
                 tmp.replace(path)
-                save(path.with_suffix(".json"), {"sha256": checksum(path), "usage": usage})
+                save(
+                    path.with_suffix(".json"),
+                    {"key": key, "sha256": checksum(path), "usage": usage},
+                )
                 if row:
-                    save(row, {**read(row), **usage, "status": "completed"})
+                    save(row, dict(read(row), status="completed"))
                 return
             except TransientError:
                 if attempt >= self.store.cfg.budget.retries:
@@ -439,19 +495,23 @@ class Production:
             raise ValueError(" / ".join(self.issues))
         if redo and isinstance(self.voice, Recorded):
             raise ValueError("Prepare a replacement recording for that segment before rendering")
-        if redo:
-            if set(redo) - {s.id for s in self.m.segments}:
-                raise ValueError("Unknown segment for regeneration")
-            self.state["takes"].update({name: uuid4().hex for name in redo})
-        cost = Decimal(self.estimate()["estimated_usd"])
+        if redo and set(redo) - {s.id for s in self.m.segments}:
+            raise ValueError("Unknown segment for regeneration")
+        # Do not mutate the current revision on rejected, unaffordable or invalid retakes.
+        plan = self.estimate(redo)
+        cost = Decimal(plan["estimated_usd"])
         if self.voice.paid:
             self.store.check(self.job, Decimal(self.state["cap"]), cost)
-            if cost:
+            if plan["uncached"]:
                 self.voice.preflight()
+                if self.renderer is audio.render:
+                    audio.preflight()
+        takes = {**self.state["takes"], **{name: uuid4().hex for name in redo or ()}}
         before = now()
         generated = []
         self.transition(
             "approved for generation",
+            takes=takes,
             build=None,
             hashes={},
             listener=None,
@@ -490,6 +550,9 @@ class Production:
             if layer.path
         ):
             report["issues"].append("Layer changed during render")
+        for segment, path in zip(self.m.segments, clips, strict=True):
+            if checksum(path) != sources[segment.id]["sha256"]:
+                report["issues"].append(f"Take changed during render for {segment.id}")
         self._measure(report, self.m, pauses)
         save(out / "quality.json", report)
         save(out / "production.json", learning.production(self, report, generated, before))
@@ -502,11 +565,7 @@ class Production:
         return dict(report, preview=str(out / "mobile.mp3"))
 
     def costs(self, duration: float | None = None):
-        data = self.store.totals(self.job)
-        data["reserved_usd_per_minute"] = str(
-            Decimal(data["job_reserved_usd"]) * 60 / Decimal(str(duration or self.m.target_s))
-        )
-        return data
+        return self.store.costs(self.job, duration or self.m.target_s)
 
     def _checked_files(self):
         if not self.state.get("build"):
