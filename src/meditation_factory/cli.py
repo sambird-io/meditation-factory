@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import audio, catalogue, consistency, learning, pacing, recordings, score
+from . import __version__, audio, catalogue, consistency, learning, pacing, recordings, score
 from .engine import Production, retire_version
 from .scripts import Manifest, Slug, draft
 from .workspace import Store, Workspace, read, save
@@ -21,6 +21,7 @@ def parser():
     p = argparse.ArgumentParser(
         prog="meditate", description="Produce and review guided audio locally."
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument(
         "-w",
         "--workspace",

@@ -20,3 +20,14 @@ sandbox/
 *.m4a
 *.pem
 *.key
+workspace.json
+!examples/**/workspace.json
+recordings/
+production/
+*.aac
+*.aif
+*.aiff
+*.ogg
+*.opus
+*.caf
+*.p12

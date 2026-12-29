@@ -30,6 +30,14 @@ jobs:
           ruff check .
           ruff format --check .
           pytest -q
+      - name: Exercise the installed wheel outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/release"
+          source "$RUNNER_TEMP/release/bin/activate"
+          python -m pip install dist/*.whl
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          python -I "$GITHUB_WORKSPACE/tests/test_acceptance.py"
       - if: matrix.python == '3.14'
         run: |
           pip-audit --skip-editable
