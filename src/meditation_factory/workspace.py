@@ -63,6 +63,41 @@ def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf8"))
 
 
+def read_state(path: Path) -> dict:
+    """Reject a damaged journal before interpreting a stage or changing a take."""
+    rendered = {"quality checked", "human reviewed", "approved", "published", "retiring", "retired"}
+    stages = rendered | {"script reviewed", "approved for generation", "generated"}
+    try:
+        if path.is_symlink():
+            raise ValueError
+        state = read(path)
+        stage = state["stage"]
+        if (
+            stage not in stages
+            or not isinstance(state["events"], list)
+            or state["events"][-1]["stage"] != stage
+            or not isinstance(state["takes"], dict)
+            or not all(re.fullmatch("[0-9a-f]{32}", v) for v in state["takes"].values())
+            or not isinstance(state["editor"], str)
+        ):
+            raise ValueError
+        if stage != "script reviewed":
+            _amount(state["cap"])
+        if (stage in rendered or state.get("build") is not None) and (
+            not re.fullmatch("[0-9a-f]{32}", state["build"])
+            or not isinstance(state["hashes"], dict)
+            or not isinstance(state["sources"], dict)
+        ):
+            raise ValueError
+        if stage in {"published", "retiring", "retired"} and type(state["sandbox"]) is not bool:
+            raise ValueError
+        return state
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise ValueError(
+            "Invalid production state. Restore state.json from a verified backup"
+        ) from None
+
+
 def save(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{uuid4().hex}.tmp")
@@ -185,8 +220,9 @@ class Store:
             "usage": sorted(usage, key=lambda r: r["time"]),
         }
 
-    def costs(self, job: str, duration: float) -> dict:
+    def costs(self, job: str, duration: float, *, rendered: bool = False) -> dict:
         data = self.totals(job)
+        data.update(duration_s=duration, duration_basis="rendered" if rendered else "target")
         data["reserved_usd_per_minute"] = str(
             Decimal(data["job_reserved_usd"]) * 60 / Decimal(str(duration))
         )
@@ -216,6 +252,8 @@ class Store:
         totals = self.totals(job)
         if not extra.is_finite() or extra < 0 or not cap.is_finite() or cap < 0:
             raise ValueError("Invalid reservation or spending limit")
+        # An accepted cap must also be readable by the production journal.
+        _amount(cap)
         # Reading the ledger remains mandatory. Historical liability is not
         # a new charge. A later cache miss must still reserve a positive amount.
         if not extra:

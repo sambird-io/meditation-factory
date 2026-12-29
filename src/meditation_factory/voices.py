@@ -121,7 +121,7 @@ class Mock:
         pass
 
     def identity(self) -> str:
-        return "timing-tone-v1"
+        return "timing-tone-v2"
 
     def estimate(self, line: Line) -> Decimal:
         return Decimal(0)
@@ -130,9 +130,13 @@ class Mock:
         rate = 24000
         duration = 60 * len(line.text.split()) / self.profile.wpm
         t = np.arange(round(rate * duration)) / rate
-        hz = 150 + int(sha256(line.text.encode()).hexdigest()[:6], 16) % 140
+        # Whole-Hz buckets made unrelated equal-length paragraphs sound identical.
+        # Vary phase too, so nearby frequencies remain distinct after PCM encoding.
+        fingerprint = sha256(line.text.encode()).digest()
+        hz = 150 + 140 * int.from_bytes(fingerprint[:6], "big") / 2**48
+        phase = 2 * np.pi * int.from_bytes(fingerprint[6:10], "big") / 2**32
         envelope = np.minimum(1, np.minimum(t, duration - t) * 50)
-        tone = (0.12 + 0.06 * np.cos(20 * t)) * np.sin(2 * np.pi * hz * t) * envelope
+        tone = (0.12 + 0.06 * np.cos(20 * t)) * np.sin(2 * np.pi * hz * t + phase) * envelope
         sf.write(path, tone, rate, format="WAV")
         return {"reported_usd": "0"}
 

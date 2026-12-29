@@ -32,7 +32,7 @@ from . import (
 from .recordings import Recorded
 from .reviewer import player
 from .voices import VOICES, Line, Profile, TransientError, Voice
-from .workspace import Store, checksum, digest, now, read, save
+from .workspace import Store, checksum, digest, now, read, read_state, save
 
 
 class Renderer(Protocol):
@@ -119,7 +119,9 @@ class Production:
         self.dir = self.base / self.rev
         self.file = self.dir / "state.json"
         self.state = (
-            read(self.file) if self.file.exists() else {"stage": "draft", "events": [], "takes": {}}
+            read_state(self.file)
+            if self.file.exists()
+            else {"stage": "draft", "events": [], "takes": {}}
         )
         self.cache = store.private / "takes"
         self.spoken = sum(len(line.text.split()) * 60 / self.profile.wpm for line in self.lines)
@@ -162,7 +164,9 @@ class Production:
         ):
             raise ValueError("Production inputs changed. Reload and review the new revision")
         persisted = (
-            read(self.file) if self.file.exists() else {"stage": "draft", "events": [], "takes": {}}
+            read_state(self.file)
+            if self.file.exists()
+            else {"stage": "draft", "events": [], "takes": {}}
         )
         if digest(persisted) != digest(self.state):
             raise ValueError("Review state changed. Reload before continuing")
@@ -580,8 +584,8 @@ class Production:
             self.store.check(self.job, Decimal(self.state["cap"]), cost)
             if plan["uncached"]:
                 self.voice.preflight()
-                if self.renderer is audio.render:
-                    audio.preflight()
+        if self.renderer is audio.render:
+            audio.preflight()
         self._preflight_layers(self.voice.paid and plan["uncached"] > 0)
         takes = {**self.state["takes"], **{name: uuid4().hex for name in redo or ()}}
         before = now()
@@ -642,7 +646,11 @@ class Production:
         return dict(report, preview=str(out / "mobile.mp3"))
 
     def costs(self, duration: float | None = None):
-        return self.store.costs(self.job, duration or self.m.target_s)
+        return self.store.costs(
+            self.job,
+            self.m.target_s if duration is None else duration,
+            rendered=duration is not None,
+        )
 
     def _checked_files(self):
         if not self.state.get("build"):

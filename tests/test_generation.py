@@ -440,3 +440,87 @@ def test_provider_identity_is_bound_to_authorisation_and_response(job, when):
     assert not list(p.cache.glob("*.wav"))
     assert len(Metered.calls) == (0 if when == "before" else 1)
     assert p.costs()["pending_requests"] == len(Metered.calls)
+
+
+def test_similar_timing_tones_do_not_trip_the_real_duplicate_gate(tmp_path):
+    # This pair has the same word count and collided in the old 140-tone palette.
+    save(tmp_path / "workspace.json", {})
+    store = Store(tmp_path)
+    m = draft(
+        "anchor",
+        "A quiet moment",
+        store.cfg.editorial,
+        text="Notice the sound.\n\nNotice the object.",
+        target_s=12,
+    )
+    p = authorize(Production(store, m), "0")
+    result = p.produce()
+    assert result["technical_passed"] and result["pause_checks"]["passed"]
+    first, second = (source["pcm_sha256"] for source in p.state["sources"].values())
+    assert first != second
+    assert p.voice.identity() != "timing-tone-v1"
+    assert p.estimate()["uncached"] == 0
+    p.produce(["s01"])
+    assert p.state["sources"]["s01"]["pcm_sha256"] == first
+
+
+@pytest.mark.parametrize("field", ["stage", "events", "takes", "hashes", "build", "cap"])
+def test_malformed_journal_has_a_stable_recovery_error(tmp_path, capsys, field):
+    save(tmp_path / "workspace.json", {})
+    store = Store(tmp_path)
+    m = draft("anchor", "Pause", store.cfg.editorial, text="Feel the floor.", target_s=6)
+    save(tmp_path / "anchor.json", m.model_dump(mode="json"))
+    p = test_pipeline.authorize(Production(store, m, renderer=test_pipeline.fake_render), "0")
+    p.produce()
+    broken = read(p.file)
+    del broken[field]
+    save(p.file, broken)
+    for command in (["status", "anchor"], ["list"], ["history", "anchor"], ["render", "anchor"]):
+        assert main(["-w", str(tmp_path), *command]) == 2
+        assert "production state" in json.loads(capsys.readouterr().err)["error"]
+    assert read(p.file) == broken
+
+
+def test_natural_session_labels_estimated_and_measured_unit_costs(job, tmp_path, capsys):
+    p = authorize(job(timing="natural", target_s=180))
+    save(tmp_path / "sit.json", p.m.model_dump(mode="json"))
+    p.produce()
+    charged = read(p.dir / p.state["build"] / "costs.json")
+    assert charged["duration_basis"] == "rendered" and charged["duration_s"] == 12
+    assert Decimal(charged["reserved_usd_per_minute"]) == 1
+    assert main(["-w", str(tmp_path), "cost", "sit"]) == 0
+    live = json.loads(capsys.readouterr().out)
+    assert live["duration_basis"] == "target" and live["duration_s"] == 180
+    assert Decimal(live["reserved_usd_per_minute"]) == Decimal("0.20") / 3
+    assert live["job_reserved_usd"] == charged["job_reserved_usd"] == "0.20"
+
+
+def test_cached_rerender_preflights_encoder_before_superseding_mix(tmp_path, monkeypatch):
+    save(tmp_path / "workspace.json", {})
+    store = Store(tmp_path)
+    m = draft("anchor", "Practice", store.cfg.editorial, text="Notice your feet.", target_s=8)
+    p = authorize(Production(store, m), "0")
+    assert p.produce()["technical_passed"]
+    current = read(p.file)
+    assert p.estimate()["uncached"] == 0
+    monkeypatch.setenv("FFMPEG", str(tmp_path / "absent-encoder"))
+    with pytest.raises(ValueError, match="Check FFmpeg"):
+        p.produce()
+    assert p.state == read(p.file) == current
+    assert p.qa()["technical_passed"] and p.status()["build"] == current["build"]
+
+
+@pytest.mark.parametrize("amount", ["1000001", "0.000000000000000"])
+def test_unsupported_cap_cannot_strand_a_free_production(tmp_path, amount):
+    save(tmp_path / "workspace.json", {})
+    store = Store(tmp_path)
+    m = draft("free", "Pause", store.cfg.editorial, text="Notice the chair.", target_s=9)
+    p = Production(store, m)
+    p.review("editor")
+    previous = read(p.file)
+    with pytest.raises(ValueError, match="Unsupported USD amount"):
+        p.authorize(Decimal(amount))
+    assert previous == p.state == read(p.file)
+    q = Production(store, m)
+    q.authorize(Decimal(0))
+    assert Production(store, m).status()["lifecycle"] == "validated"

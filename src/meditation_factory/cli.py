@@ -14,7 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 from . import __version__, audio, catalogue, consistency, learning, pacing, recordings, score
 from .engine import Production, retire_version
 from .scripts import Manifest, Slug, draft
-from .workspace import Store, Workspace, read, save
+from .workspace import Store, Workspace, read, read_state, save
 
 
 def parser():
@@ -240,7 +240,7 @@ def run(args):
                 emit(
                     {
                         "revision": str(path.parent.relative_to(store.private)),
-                        "stage": read(path)["stage"],
+                        "stage": read_state(path)["stage"],
                     }
                 )
             return 0

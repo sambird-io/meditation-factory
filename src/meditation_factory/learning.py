@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from .quality import tokens
-from .workspace import digest, now, read, save
+from .workspace import digest, now, read, read_state, save
 
 
 def _folder(store, voice, language):
@@ -124,7 +124,7 @@ def history(store, slug):
         out = path.parent
         entry = read(path)
         sheet = read(out / "sheet.json") if (out / "sheet.json").exists() else {}
-        state = read(out.parent / "state.json")
+        state = read_state(out.parent / "state.json")
         current = state.get("build") == out.name
         review = read(out / "assessment.json") if (out / "assessment.json").exists() else {}
         if review.get("sheet") != digest(sheet) or (current and not state.get("listener")):
