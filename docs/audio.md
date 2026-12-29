@@ -4,6 +4,8 @@ The mix starts with a mono narration track. Keep a sentence or a connected thoug
 
 ## Choosing a bed
 
+For a fully scored session, use [aligned stereo stems](production-audio.md). The relative levels, looping, ducking and automatic bed fades described next apply to ordinary sound beds. Printed stems preserve their own timing and fades with a separate gain for each file.
+
 Define reusable profiles under `beds` in `workspace.json`, then select a profile by name in the manifest's `ambience` field. Here is a workspace fragment.
 
 ```json

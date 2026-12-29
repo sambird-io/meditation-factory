@@ -6,6 +6,8 @@ A local, provider-independent production engine for guided meditation. Start wit
 
 [![Architecture showing the private workspace, optional voice provider, review gates and approved catalogue](docs/architecture.svg)](docs/architecture.md)
 
+For recorded speech and full-length stereo layers, see [voice editing and soundscapes](docs/production-audio.md) and the [versioned example](examples/production-profile.json). The example uses local fixtures and has no paid provider.
+
 ## Try a morning practice
 
 Install Python 3.11+ and FFmpeg with libmp3lame. On macOS use `brew install python ffmpeg`. On a recent Ubuntu release use `sudo apt install python3 python3-venv ffmpeg libsndfile1`. Use WSL2 on Windows for now. From this checkout run the following.

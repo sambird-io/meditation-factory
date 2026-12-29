@@ -2,6 +2,9 @@
 
 ## 0.8.0 · Unreleased
 
+- Add local speech comparisons, reversible gain and colour controls, and selective repairs on prepared recordings. Keep the detector separate from the editor's treatment decisions.
+- Reserve a guided arrival and mix full-length stereo layers with independent gains. Protect rests from one-shot tails and check unexpected residual sound against the calibrated bed in both deliveries. See [production audio](docs/production-audio.md) for compatibility and verification.
+
 - Import seven-stage practices with `score`. Use `plan` before a reading and `inspect` on local takes. Guided timing protects each action between measured phrase edges and fits the target in whole frames.
 - Detect isolated sounds, recheck audible gaps, report loudness range and check stereo and mono playback. Keep local passage trims independent of speech generation.
 - Verify selected input profiles, prepared recordings, caches and delivered files. Preserve superseded review records. Restore previous evidence on a failed review write.
